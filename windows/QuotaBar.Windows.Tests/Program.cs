@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Text.Json;
@@ -244,7 +245,13 @@ internal static class Program {
                     var navigation=Tree(settings).OfType<Button>().Where(b=>b.Tag is string tag && tag.StartsWith("settings-nav-")).ToArray();
                     Check(navigation.Select(b=>b.Tag?.ToString()).SequenceEqual(new[]{"settings-nav-account","settings-nav-display","settings-nav-moods","settings-nav-mobile","settings-nav-updates"}),"about is last and legacy update route preserved");
                     Check((navigation.Single(b=>Equals(b.Tag,"settings-nav-moods")).Background as SolidColorBrush)?.Color==(dark?Color.FromRgb(44,44,44):Color.FromRgb(231,233,236)),"selected navigation uses the neutral tertiary material");
-                    Check(Tree(settings).OfType<Button>().Single(b=>b.Tag?.ToString()=="settings-website").IsEnabled==false,"unpublished website disabled");
+                    var websiteButton=Tree(settings).OfType<Button>().Single(b=>b.Tag?.ToString()=="settings-website");
+                    Check(websiteButton.IsEnabled && websiteButton.ToolTip?.ToString()==ProductLinks.OfficialWebsite.AbsoluteUri && websiteButton.Content?.ToString()=="官方网站  ↗","official website link enabled with canonical URL");
+                    Check(Tree(settings).OfType<TextBlock>().Any(t=>t.Text==ProductLinks.OfficialWebsiteDisplay),"official website display URL visible");
+                    var openedUrls=new List<string>(); settings.OpenUrlOverride=url=>openedUrls.Add(url);
+                    websiteButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+                    Check(openedUrls.SequenceEqual(new[]{ProductLinks.OfficialWebsite.AbsoluteUri}),"clicking official website opens canonical URL");
+                    settings.OpenUrlOverride=null;
                     Check(!Tree(settings).OfType<AboutBatteryIllustration>().Any(),"settings uses application ring branding");
                     Check(Tree(settings).OfType<System.Windows.Controls.Image>().Count(i=>i.Source?.ToString()?.Contains("quotabar-icon.png")==true)==2,"sidebar and about share application logo");
                     var moodToggle=experienceToggles.First(b=>b.Content?.ToString()=="额度表情模式");
@@ -298,6 +305,11 @@ internal static class Program {
                             if(key is "updates" or "mobile") {
                                 settings.Width=920; settings.Height=800; Pump();
                                 foreach(var scroll in Tree(settings).OfType<ScrollViewer>().Where(v=>v.IsVisible)) scroll.ScrollToTop(); Pump();
+                                if(key=="updates") {
+                                    var localizedWebsite=Tree(settings).OfType<Button>().Single(b=>b.Tag?.ToString()=="settings-website");
+                                    var expectedWebsiteTitle=language switch { "zh-CN"=>"官方网站  ↗", "zh-TW"=>"官方網站  ↗", _=>"Official website  ↗" };
+                                    Check(localizedWebsite.IsEnabled && localizedWebsite.Content?.ToString()==expectedWebsiteTitle && localizedWebsite.ToolTip?.ToString()==ProductLinks.OfficialWebsite.AbsoluteUri,$"localized website link visible for {language}");
+                                }
                                 if(key=="mobile") Check(Tree(settings).OfType<BarkPhoneIllustration>().Any(v=>v.IsVisible),"C mobile guide draws native phone illustration");
                                 foreach(var dpi in new[]{96d,192d}) {
                                     var scene=new RenderTargetBitmap((int)(settings.ActualWidth*dpi/96),(int)(settings.ActualHeight*dpi/96),dpi,dpi,PixelFormats.Pbgra32); scene.Render(settings);

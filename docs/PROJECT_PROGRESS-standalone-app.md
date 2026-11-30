@@ -1,5 +1,15 @@
 # 独立额度应用开发进度
 
+### 2026-11-30 设置界面启用官方网站入口（macOS & Windows 双端）
+
+将已上线的 QuotaBar 官网地址 `https://jacehwang.github.io/QuotaBar/` 接入双端设置界面“关于应用 / 相关链接”区域，替换此前的“待上线”禁用占位项，保持双端视觉层级、三语本地化（zh-CN / zh-TW / en）与外部链接安全打开行为一致：
+
+- 共享常量：分别在 `native/Sources/QuotaCore/ProductLinks.swift` 与 `windows/QuotaBar.Core/ProductLinks.cs` 收敛 `OfficialWebsite`（`https://jacehwang.github.io/QuotaBar/`）、`OfficialWebsiteDisplay`（`jacehwang.github.io/QuotaBar`）、`Repository` 与 `Issues` 常量，并在双端 Core 单元测试中校验。
+- macOS 端：`SettingsLinks.website` 与 `AboutSettingsView` 启用 `about.website` 入口（文案为“官方网站 ↗ / 官方網站 ↗ / Official website ↗”，副标题为 `jacehwang.github.io/QuotaBar`，悬停提示为完整官网 URL），点击复用 `NSWorkspace.shared.open` 在默认浏览器打开，并在 `SettingsGuideTests` 补充三语文案与点击打开回归断言。
+- Windows 端：`SettingsWindow` 的“关于应用 / 相关链接”卡片启用 `settings-website` 入口，与 GitHub / 问题反馈共享同一 `Link(...)` 按钮样式与排版（副标题为 `jacehwang.github.io/QuotaBar`，Tooltip 为完整官网 URL），复用 `Platform.OpenUrl`（补充绝对 `http`/`https` 协议校验后再调用 `Process.Start` `UseShellExecute = true`），并在 `QuotaBar.Windows.Tests` 更新并补充三语文案及点击打开回归断言。
+
+状态：本机 macOS 已完成快速治理检查、macOS Swift 单元测试（192 项全通，含新增官网链接三语/点击测试与设置界面渲染截图）、安装事务（14 项）、启动清理（3 项）与签名选择测试；本机未安装 .NET 10 SDK，Windows 编译与原生 UI 测试（含 `QuotaBar.Core.Tests`、`TactilePortable.Tests` 与 `QuotaBar.Windows.Tests`）交由 GitHub macOS/Windows CI 全量验证。不修改产品版本、不改动发布资产、不自动合并 PR；双端实机安装验收待 CI 通过及后续发布/实机验证。当前仓库不含 `.project-board/board.md` 且会话未提供进度看板工具，已直接在本路线图记录状态与边界，未手工生成看板文件。
+
 ### 2026-11-30 GitHub Pages 纯静态产品介绍页集成
 
 在保持 `updates.json` 生成逻辑、路径与 schemaVersion=1 校验零破坏的前提下，新增 `site/` 纯静态中英双语产品介绍页（支持浏览器语言自动检测与手动持久化切换、自动/浅/深主题切换、原生 AppKit/WPF 界面预览图集、`./updates.json` 实时版本读取与 GitHub Releases 静态兜底链接、macOS/Windows 简明安装指引），全部本地资源使用相对路径以兼容 `https://jacehwang.github.io/QuotaBar/` 子路径部署。

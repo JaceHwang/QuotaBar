@@ -68,6 +68,10 @@ final class UpdateFeedTests: XCTestCase {
     }
     func testRenamedRepositoryUsesCanonicalEndpointAndAcceptsCanonicalRelease() throws {
         XCTAssertEqual(UpdateFeed.endpoint.absoluteString, "https://jacehwang.github.io/QuotaBar/updates.json")
+        XCTAssertEqual(ProductLinks.officialWebsite.absoluteString, "https://jacehwang.github.io/QuotaBar/")
+        XCTAssertEqual(ProductLinks.officialWebsiteDisplay, "jacehwang.github.io/QuotaBar")
+        XCTAssertEqual(ProductLinks.repository.absoluteString, "https://github.com/JaceHwang/QuotaBar")
+        XCTAssertEqual(ProductLinks.issues.absoluteString, "https://github.com/JaceHwang/QuotaBar/issues")
         let data = feed(link: "https://github.com/JaceHwang/QuotaBar/releases/tag/v0.10.0")
         XCTAssertEqual(try UpdateFeed.available(in: data, platform: "macos-arm64", current: "0.9.0", os: "14.0")?.version, "0.10.0")
         XCTAssertThrowsError(try UpdateFeed.available(in: feed(link: "https://github.com/JaceHwang/QuotaBar-evil/releases/tag/v0.10.0"), platform: "macos-arm64", current: "0.9.0", os: "14.0"))

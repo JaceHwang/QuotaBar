@@ -13,6 +13,7 @@ internal sealed class SettingsWindow : Window {
     bool synchronizingBeta;
     bool changingBeta;
     internal Func<int,bool>? ConfirmBetaOverride { get; set; }
+    internal Action<string>? OpenUrlOverride { get; set; }
     public void ShowAbout() { selectedPage="updates"; Build(); }
     TextBlock status=Ui.Text("");
     TextBlock accountName=Ui.Text("");
@@ -161,11 +162,12 @@ internal sealed class SettingsWindow : Window {
         betaState=Ui.Text("",11,SettingsVisual.Muted(dark)); betaState.TextWrapping=TextWrapping.Wrap; betaState.Margin=new Thickness(0,5,0,0); betaPanel.Children.Add(betaState);
         var betaCard=SettingsVisual.Card(betaPanel,dark); betaCard.Background=SystemParameters.HighContrast?SystemColors.WindowBrush:new SolidColorBrush(dark?Color.FromRgb(31,39,54):Color.FromRgb(239,245,255)); betaCard.BorderBrush=SystemParameters.HighContrast?SystemColors.HighlightBrush:new SolidColorBrush(Color.FromRgb(166,194,246)); page.Children.Add(betaCard);
         var links=new StackPanel(); links.Children.Add(Heading(c.Text("Related links","相关链接","相關連結"),fg));
-        Link("GitHub", "github.com/JaceHwang/QuotaBar","https://github.com/JaceHwang/QuotaBar");
-        Link(c.Text("Report an issue","问题反馈","問題回報"),c.Text("Share suggestions and problems","欢迎提出建议与问题","歡迎提出建議與問題"),"https://github.com/JaceHwang/QuotaBar/issues");
-        var website=Ui.Button(c.Text("Official website · Coming soon","官方网站 · 敬请期待","官方網站 · 敬請期待"),()=>{}); website.Tag="settings-website"; website.IsEnabled=false; website.ToolTip=c.Text("Coming soon","待上线","待上線"); ToolTipService.SetShowOnDisabled(website,true); website.HorizontalContentAlignment=HorizontalAlignment.Left; website.Margin=new Thickness(0,8,0,0); links.Children.Add(website); page.Children.Add(SettingsVisual.Card(links,dark));
+        Link("GitHub",ProductLinks.RepositoryDisplay,ProductLinks.Repository.AbsoluteUri,"settings-github");
+        Link(c.Text("Report an issue","问题反馈","問題回報"),c.Text("Share suggestions and problems","欢迎提出建议与问题","歡迎提出建議與問題"),ProductLinks.Issues.AbsoluteUri,"settings-feedback");
+        Link(c.Text("Official website","官方网站","官方網站"),ProductLinks.OfficialWebsiteDisplay,ProductLinks.OfficialWebsite.AbsoluteUri,"settings-website");
+        page.Children.Add(SettingsVisual.Card(links,dark));
         var footer=Ui.Text(c.Text("Runs independently · Account and settings stored locally","独立运行 · 账户与设置保存在本机","獨立運作 · 帳號與設定儲存在本機"),12,SettingsVisual.Muted(dark)); footer.TextAlignment=TextAlignment.Center; page.Children.Add(footer); return page;
-        void Link(string title,string subtitle,string url) { var button=Ui.Button(title+"  ↗",()=>Platform.OpenUrl(url)); button.HorizontalContentAlignment=HorizontalAlignment.Left; button.Margin=new Thickness(0,8,0,0); links.Children.Add(button); var hint=Ui.Text(subtitle,12,SettingsVisual.Muted(dark)); hint.Margin=new Thickness(8,2,0,8); hint.TextWrapping=TextWrapping.Wrap; links.Children.Add(hint); }
+        void Link(string title,string subtitle,string url,string? tag=null) { var button=Ui.Button(title+"  ↗",()=>(OpenUrlOverride??Platform.OpenUrl)(url)); if(tag is not null) button.Tag=tag; button.ToolTip=url; button.HorizontalContentAlignment=HorizontalAlignment.Left; button.Margin=new Thickness(0,8,0,0); links.Children.Add(button); var hint=Ui.Text(subtitle,12,SettingsVisual.Muted(dark)); hint.Margin=new Thickness(8,2,0,8); hint.TextWrapping=TextWrapping.Wrap; links.Children.Add(hint); }
         bool ConfirmBeta(int step) {
             var title=step==1?c.Text("Enable beta experience (1 / 2)","开启内测体验（1 / 2）","開啟內測體驗（1 / 2）"):c.Text("Confirm beta experience (2 / 2)","确认开启内测体验（2 / 2）","確認開啟內測體驗（2 / 2）");
             var message=step==1?c.Text("Beta releases may be unstable and contain unfinished changes. Continue?","内测版本可能不稳定，并包含尚未完成的改动。是否继续？","內測版本可能不穩定，並包含尚未完成的變更。是否繼續？"):c.Text("You may receive beta updates. Installation still requires your action. Enable?","开启后可收到内测更新，安装仍需手动操作。确认开启？","開啟後可收到內測更新，安裝仍需手動操作。確認開啟？");
