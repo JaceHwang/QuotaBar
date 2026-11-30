@@ -1,5 +1,13 @@
 # 独立额度应用开发进度
 
+### 2026-11-30 GitHub Pages 纯静态产品介绍页集成
+
+在保持 `updates.json` 生成逻辑、路径与 schemaVersion=1 校验零破坏的前提下，新增 `site/` 纯静态中英双语产品介绍页（支持浏览器语言自动检测与手动持久化切换、自动/浅/深主题切换、原生 AppKit/WPF 界面预览图集、`./updates.json` 实时版本读取与 GitHub Releases 静态兜底链接、macOS/Windows 简明安装指引），全部本地资源使用相对路径以兼容 `https://jacehwang.github.io/QuotaBar/` 子路径部署。
+
+新增 `scripts/build-pages-site.py` 与 `scripts/test-pages-site.py`（已接入 `.governance/project/check-fast`），更新 `.github/workflows/update-feed.yml` 保留 `Publish release platform` 完成后自动触发与手动 `workflow_dispatch`，补充默认分支静态站点路径推送触发并继续受仓库变量 `QUOTABAR_UPDATE_FEED_ENABLED == 'true'` 控制。
+
+状态：本地静态组装、`scripts/test-update-feed.py`（14 项）、`scripts/test-pages-site.py`（6 项）、快速治理检查、macOS Swift 单元测试（192 项）、macOS 安装事务/启动清理/签名测试与 `/QuotaBar/` 本地子路径无头浏览器端到端验证均通过；本机未安装 .NET 10 SDK，`.governance/project/check-full` 中的 `dotnet` 检查未在本机执行，交由 GitHub macOS/Windows CI 全量验证。不修改产品版本、不改动客户端安装包资产、不自动合并 PR，公网 Pages 上线待 PR 审阅合并至 `main` 后由 `update-feed.yml` 执行。当前仓库不含 `.project-board/board.md` 且会话未提供进度看板工具，已直接在本路线图记录状态与边界，未手工生成看板文件。
+
 ### 2026-11-02 Windows 设置保存与更新助手等待修复
 
 用户授权把本机验证的改动提交远程草稿。消息已读兼容修复已随 PR62 合并；

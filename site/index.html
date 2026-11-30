@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>QuotaBar — Codex 还剩多少额度，抬眼就能看见</title>
+  <meta
+    name="description"
+    content="独立运行的 macOS 与 Windows 原生 Codex 额度应用：内嵌官方 Codex 0.144.1 运行时，隔离账户实时查看额度、自定义多渠道提醒，并将消息历史保存在本机。"
+  />
+  <meta name="color-scheme" content="light dark" />
+  <meta property="og:title" content="QuotaBar — Keep your Codex quota in sight" />
+  <meta
+    property="og:description"
+    content="Independent native macOS & Windows quota app with bundled official Codex runtime, isolated account reading, configurable reminders, and local message history."
+  />
+  <meta property="og:type" content="website" />
+  <link rel="icon" type="image/png" href="./assets/img/favicon.png" />
+  <link rel="stylesheet" href="./assets/css/styles.css" />
+  <script>
+    (function () {
+      try {
+        var savedTheme = localStorage.getItem('quotabar.site.theme');
+        if (savedTheme === 'light' || savedTheme === 'dark') {
+          document.documentElement.setAttribute('data-theme', savedTheme);
+        }
+        var savedLang = localStorage.getItem('quotabar.site.lang');
+        if (savedLang === 'en' || savedLang === 'zh-CN') {
+          document.documentElement.lang = savedLang;
+        }
+      } catch (_) {}
+    })();
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main" data-i18n="skipToContent">跳到正文</a>
+
+  <header class="site-header" id="top">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="QuotaBar">
+        <span class="brand-icon-wrap" aria-hidden="true">
+          <img
+            class="brand-icon"
+            src="./assets/img/icon-light.png"
+            data-icon-light="./assets/img/icon-light.png"
+            data-icon-dark="./assets/img/icon-dark.png"
+            alt=""
+            width="34"
+            height="34"
+          />
+        </span>
+        <span class="brand-name">QuotaBar</span>
+        <span class="version-chip" id="header-version-chip">v1.7.0</span>
+      </a>
+
+      <nav class="main-nav" aria-label="Primary navigation" data-i18n-aria="navLabel">
+        <a href="#features" data-i18n="navFeatures">核心特性</a>
+        <a href="#preview" data-i18n="navPreview">界面预览</a>
+        <a href="#download" data-i18n="navDownload">下载与安装</a>
+        <a href="#privacy" data-i18n="navPrivacy">隐私与文档</a>
+      </nav>
+
+      <div class="header-actions">
+        <button
+          type="button"
+          class="icon-btn"
+          id="theme-toggle"
+          aria-label="切换浅色或深色主题"
+          data-i18n-aria="themeToggleAria"
+          title="切换外观主题"
+          data-i18n-title="themeToggleTitle"
+        >
+          <svg class="icon-svg theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg class="icon-svg theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79Z"></path>
+          </svg>
+          <svg class="icon-svg theme-icon-auto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+            <path d="M8 21h8M12 17v4"></path>
+          </svg>
+          <span class="theme-label" id="theme-toggle-label" data-i18n="themeAuto">自动</span>
+        </button>
+
+        <div class="lang-switch" role="group" aria-label="Language switch" data-i18n-aria="langSwitchAria">
+          <button type="button" class="lang-btn is-active" data-lang-btn="zh-CN" aria-pressed="true">中文</button>
+          <button type="button" class="lang-btn" data-lang-btn="en" aria-pressed="false">EN</button>
+        </div>
+
+        <a
+          class="icon-btn github-btn"
+          href="https://github.com/JaceHwang/QuotaBar"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="GitHub 仓库"
+          data-i18n-aria="githubAria"
+        >
+          <svg class="icon-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
+          </svg>
+          <span class="github-text">GitHub</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="hero-ambient" aria-hidden="true"></div>
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div class="eyebrow-row">
+            <span class="eyebrow-pill">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span data-i18n="heroEyebrow">macOS 14+ &amp; Windows 11 x64 原生独立应用</span>
+            </span>
+          </div>
+
+          <h1 class="hero-title" data-i18n="heroTitle">Codex 还剩多少额度，抬眼就能看见。</h1>
+
+          <p class="hero-subtitle" data-i18n="heroSubtitle">
+            独立运行的 macOS / Windows 额度应用：内嵌官方 Codex 0.144.1 运行时，通过隔离账户实时查询周期额度、自定义多渠道提醒，并在本机安全保存消息历史。
+          </p>
+
+          <div class="hero-cta-row">
+            <a class="btn btn-primary" href="#download" id="hero-download-cta">
+              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <span id="hero-download-label" data-i18n="heroDownloadCta">下载 v1.7.0</span>
+            </a>
+
+            <a
+              class="btn btn-secondary"
+              href="https://github.com/JaceHwang/QuotaBar"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span data-i18n="heroGithubCta">查看 GitHub 源码</span>
+              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M7 17 17 7"></path>
+                <path d="M7 7h10v10"></path>
+              </svg>
+            </a>
+          </div>
+
+          <ul class="hero-trust-list">
+            <li>
+              <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M16.704 5.29a1 1 0 0 1 .006 1.414l-7.25 7.3a1 1 0 0 1-1.42 0l-3.75-3.775a1 1 0 1 1 1.42-1.41l3.04 3.06 6.54-6.583a1 1 0 0 1 1.414-.006Z" clip-rule="evenodd"/></svg>
+              <span data-i18n="trustRuntime">无需单独安装 CLI 或旧插件</span>
+            </li>
+            <li>
+              <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M16.704 5.29a1 1 0 0 1 .006 1.414l-7.25 7.3a1 1 0 0 1-1.42 0l-3.75-3.775a1 1 0 1 1 1.42-1.41l3.04 3.06 6.54-6.583a1 1 0 0 1 1.414-.006Z" clip-rule="evenodd"/></svg>
+              <span data-i18n="trustIndependent">关闭 Codex 桌面版仍持续刷新</span>
+            </li>
+            <li>
+              <svg class="check-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M16.704 5.29a1 1 0 0 1 .006 1.414l-7.25 7.3a1 1 0 0 1-1.42 0l-3.75-3.775a1 1 0 1 1 1.42-1.41l3.04 3.06 6.54-6.583a1 1 0 0 1 1.414-.006Z" clip-rule="evenodd"/></svg>
+              <span data-i18n="trustPrivacy">账号隔离 · 不扫描宿主窗口 · 无遥测</span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="hero-stage">
+          <div class="stage-floating-bar">
+            <span class="stage-chip-label" data-i18n="heroFloatingLabel">自由悬浮按钮</span>
+            <button type="button" class="stage-img-trigger" data-lightbox-trigger aria-label="放大查看悬浮按钮截图" data-i18n-aria="zoomAria">
+              <img
+                src="./assets/img/screenshots/macos-floating-zh.png"
+                data-src-zh="./assets/img/screenshots/macos-floating-zh.png"
+                data-src-en="./assets/img/screenshots/macos-floating-en.png"
+                alt="QuotaBar 悬浮按钮：显示剩余额度与重置时间"
+                data-i18n-alt="altFloating"
+                width="476"
+                height="60"
+                class="floating-crop-img"
+              />
+            </button>
+          </div>
+
+          <div class="stage-detail-card">
+            <button type="button" class="stage-img-trigger" data-lightbox-trigger aria-label="放大查看额度详情卡截图" data-i18n-aria="zoomAria">
+              <img
+                src="./assets/img/screenshots/macos-details-zh.png"
+                data-src-zh="./assets/img/screenshots/macos-details-zh.png"
+                data-src-en="./assets/img/screenshots/macos-details-en.png"
+                alt="QuotaBar 原生额度详情卡：展示双周期剩余额度、Token 用量与 Bank 只读明细"
+                data-i18n-alt="altDetails"
+                width="720"
+                height="1400"
+                class="detail-crop-img"
+              />
+            </button>
+          </div>
+
+          <p class="stage-caption" data-i18n="heroStageCaption">
+            实拍自原生 macOS 界面（v1.0.1 桌面裁剪，账户底栏已裁去；缺失字段不当作零，Bank 仅只读展示）。
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Core Features -->
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker" data-i18n="featuresKicker">核心能力</p>
+          <h2 class="section-title" data-i18n="featuresTitle">为日常高强度使用 Codex 而设计</h2>
+          <p class="section-desc" data-i18n="featuresDesc">
+            原生轻量常驻、隔离读取、灵活提醒与可靠校验，把额度状态变得清晰克制、触手可及。
+          </p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="4" width="20" height="14" rx="2.5"></rect>
+                <path d="M8 21h8M12 18v3"></path>
+              </svg>
+            </div>
+            <h3 data-i18n="featPlatformTitle">macOS &amp; Windows 双端原生</h3>
+            <p data-i18n="featPlatformDesc">
+              macOS 采用 Swift 6 / AppKit，支持菜单栏双行额度或透明单色图标；Windows 采用 .NET 10 / WPF 与彩色托盘提示。两端均提供可自由拖动并记住位置的悬浮按钮。
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2L2 7l10 5 10-5-10-5Z"></path>
+                <path d="M2 17l10 5 10-5"></path>
+                <path d="M2 12l10 5 10-5"></path>
+              </svg>
+            </div>
+            <h3 data-i18n="featRuntimeTitle">内嵌官方 Codex 运行时</h3>
+            <p data-i18n="featRuntimeDesc">
+              安装包直接内嵌固定版本官方 Codex 0.144.1 运行时并通过 stdio 通信，无需预装 CLI 或旧插件；后台约每 60 秒自动刷新并在失败时指数退避，关闭 Codex 桌面版仍照常工作。
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"></path>
+                <path d="m9 12 2 2 4-4"></path>
+              </svg>
+            </div>
+            <h3 data-i18n="featIsolationTitle">独立账号隔离，零宿主侵入</h3>
+            <p data-i18n="featIsolationDesc">
+              通过官方浏览器流程登录，凭据保存在独立的 CodexHome 目录，不复制或干扰 Codex 桌面端账号，不扫描宿主窗口，也无需授予系统辅助功能权限。
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+              </svg>
+            </div>
+            <h3 data-i18n="featAlertsTitle">5×3 可配置多渠道提醒</h3>
+            <p data-i18n="featAlertsDesc">
+              五类事件（额度耗尽、额度恢复、可增删低额度百分比、可增删 Bank 到期小时、新版本）与气泡、系统通知、可选 Bark 手机推送自由组合，关闭总开关仍保留原有勾选。
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"></path>
+                <path d="M8 9h8M8 13h5"></path>
+              </svg>
+            </div>
+            <h3 data-i18n="featHistoryTitle">本机消息历史 &amp; Bank 只读明细</h3>
+            <p data-i18n="featHistoryDesc">
+              未读与已读提醒按时间统一列表保存在本地并跨重启保留，打开单条自动标记已读且不删除历史；详情卡展示双周期限额、重置倒计时、Token 用量及 Bank 只读到期信息。
+            </p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"></path>
+                <path d="M21 3v5h-5"></path>
+              </svg>
+            </div>
+            <h3 data-i18n="featUpdatesTitle">校验式应用内更新与透明度定制</h3>
+            <p data-i18n="featUpdatesDesc">
+              点击“立即更新”后校验官方安装包大小、SHA-256 与来源再交接重启，异常自动回退；支持系统/浅/深主题、浮窗背景透明度滑块及默认关闭的内测体验通道。
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Interface Gallery -->
+    <section class="section section-tinted" id="preview">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker" data-i18n="previewKicker">原生界面预览</p>
+          <h2 class="section-title" data-i18n="previewTitle">每一个细节都来自真实的原生界面</h2>
+          <p class="section-desc" data-i18n="previewDesc">
+            切换下方视图查看 macOS AppKit 与 Windows WPF 的真实控件渲染，支持点击放大查看细节。
+          </p>
+        </div>
+
+        <div class="gallery-tabs" role="tablist" aria-label="界面截图切换" data-i18n-aria="galleryTabsAria">
+          <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" aria-controls="panel-overview" id="tab-overview" data-gallery-tab="overview" data-i18n="tabOverview">菜单栏与浮窗</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-reminders" id="tab-reminders" data-gallery-tab="reminders" data-i18n="tabReminders">提醒矩阵</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-messages" id="tab-messages" data-gallery-tab="messages" data-i18n="tabMessages">本机消息历史</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-display" id="tab-display" data-gallery-tab="display" data-i18n="tabDisplay">外观与透明度</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-updates" id="tab-updates" data-gallery-tab="updates" data-i18n="tabUpdates">应用内更新</button>
+        </div>
+
+        <div class="gallery-panels">
+          <!-- Panel 1: Menubar & Floating -->
+          <div class="gallery-panel is-active" role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" data-gallery-panel="overview">
+            <div class="panel-split">
+              <div class="panel-media panel-media-stack">
+                <div class="mini-shot-card">
+                  <span class="mini-shot-tag" data-i18n="shotMenubarTag">macOS 菜单栏双行额度</span>
+                  <button type="button" class="stage-img-trigger" data-lightbox-trigger aria-label="放大查看菜单栏截图" data-i18n-aria="zoomAria">
+                    <img
+                      src="./assets/img/screenshots/macos-menubar-zh.png"
+                      data-src-zh="./assets/img/screenshots/macos-menubar-zh.png"
+                      data-src-en="./assets/img/screenshots/macos-menubar-en.png"
+                      alt="macOS 菜单栏双行剩余额度与重置日期"
+                      data-i18n-alt="altMenubar"
+                      width="300"
+                      height="64"
+                      loading="lazy"
+                    />
+                  </button>
+                </div>
+                <div class="mini-shot-card">
+                  <span class="mini-shot-tag" data-i18n="shotFloatingTag">双端可拖动悬浮控制</span>
+                  <button type="button" class="stage-img-trigger" data-lightbox-trigger aria-label="放大查看悬浮控制截图" data-i18n-aria="zoomAria">
+                    <img
+                      src="./assets/img/screenshots/macos-floating-zh.png"
+                      data-src-zh="./assets/img/screenshots/macos-floating-zh.png"
+                      data-src-en="./assets/img/screenshots/macos-floating-en.png"
+                      alt="QuotaBar 悬浮按钮展示双周期剩余额度与重置时间"
+                      data-i18n-alt="altFloating"
+                      width="476"
+                      height="60"
+                      loading="lazy"
+                    />
+                  </button>
+                </div>
+              </div>
+              <div class="panel-copy">
+                <h3 data-i18n="panelOverviewTitle">悬停预览、点击固定，也可以锁定常开</h3>
+                <p data-i18n="panelOverviewBody">
+                  macOS 菜单栏默认居中显示两行剩余额度与重置日期，也可切换为 18pt 透明单色模板图标；Windows 使用彩色托盘图标与悬停提示。双端浮窗均支持自由拖动、悬停显示关闭按钮，并跨重启保存位置。
+                </p>
+                <ul class="panel-points">
+                  <li data-i18n="panelOverviewPt1">详情卡包含双周期限额、重置倒计时、Token 用量与只读 Bank 到期明细</li>
+                  <li data-i18n="panelOverviewPt2">字段缺失或离线状态明确提示，不把缺失数据伪造为 0%</li>
+                  <li data-i18n="panelOverviewPt3">关闭设置窗口后应用继续常驻后台，选择“退出”才停止内嵌运行时</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <!-- Panel 2: Reminders -->
+          <div class="gallery-panel" role="tabpanel" id="panel-reminders" aria-labelledby="tab-reminders" data-gallery-panel="reminders" hidden>
+            <div class="panel-split">
+              <div class="panel-media">
+                <button type="button" class="stage-img-trigger" data-lightbox-trigger aria-label="放大查看提醒矩阵截图" data-i18n-aria="zoomAria">
+                  <img
+                    src="./assets/img/screenshots/reminders-macos-zh.png"
+                    data-src-zh="./assets/img/screenshots/reminders-macos-zh.png"
+                    data-src-en="./assets/img/screenshots/reminders-macos-en.png"
+                    alt="macOS 原生提醒矩阵：渠道总开关、列全选、可编辑额度百分比与 Bank 到期小时"
+                    data-i18n-alt="altReminders"
+                    width="1232"
+                    height="1700"
+                    loading="lazy"
+                    class="portrait-shot"
+                  />
+                </button>
+              </div>
+              <div class="panel-copy">
+                <h3 data-i18n="panelRemindersTitle">提醒内容与接收渠道，自由组合</h3>
+                <p data-i18n="panelRemindersBody">
+                  将五类关键事件与气泡通知、系统通知、Bark 手机推送组成清晰矩阵。三列各自拥有独立总开关与“全选”快捷键，暂时关闭渠道开关不会丢失你原有的勾选配置。
+                </p>
+                <ul class="panel-points">
+                  <li data-i18n="panelRemindersPt1">自由增删额度偏低百分比（如 30%、20%、10%）与 Bank 到期小时数</li>
+                  <li data-i18n="panelRemindersPt2">支持按已开启渠道发送示例测试通知，不污染真实提醒基线</li>
+                  <li data-i18n="panelRemindersPt3">可选 Bark 手机推送默认关闭，Device Key 仅存于系统凭据库</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <!-- Panel 3: Messages -->
+          <div class="gallery-panel" role="tabpanel" id="panel-messages" aria-labelledby="tab-messages" data-gallery-panel="messages" hidden>
+            <div class="panel-split">
+              <div class="panel-media">
+                <button type="button" class="stage-img-trigger" data-lightbox-trigger aria-label="放大查看消息历史截图" data-i18n-aria="zoomAria">
+                  <img
+                    src="./assets/img/screenshots/messages-macos-unified-zh.png"
+                    data-src-zh="./assets/img/screenshots/messages-macos-unified-zh.png"
+                    data-src-en="./assets/img/screenshots/messages-macos-unified-en.png"
+                    alt="QuotaBar 统一消息列表：同时展示未读与已读历史记录和快照详情"
+                    data-i18n-alt="altMessages"
+                    width="1800"
+                    height="1200"
+                    loading="lazy"
+                  />
+                </button>
+              </div>
+              <div class="panel-copy">
+                <h3 data-i18n="panelMessagesTitle">未读提醒与历史消息，完整留在本机</h3>
+                <p data-i18n="panelMessagesBody">
+                  所有真实产生的提醒按时间统一收纳，未读项以醒目粗体和阴影卡片区分；点击阅读单条只标记该条已读，“全部已读”不会清除历史，预览与测试通知也不会混入档案。
+                </p>
+                <ul class="panel-points">
+                  <li data-i18n="panelMessagesPt1">每条记录完整保留触发时的额度或 Bank 快照与通知渠道</li>
+                  <li data-i18n="panelMessagesPt2">跨重启本地持久化，不自动删除历史，也不上传云端</li>
+                  <li data-i18n="panelMessagesPt3">内置存储异常保护与重试机制，详情页可一键跳转当前额度或更新</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <!-- Panel 4: Display -->
+          <div class="gallery-panel" role="tabpanel" id="panel-display" aria-labelledby="tab-display" data-gallery-panel="display" hidden>
+            <div class="panel-split">
+              <div class="panel-media">
+                <button type="button" class="stage-img-trigger" data-lightbox-trigger aria-label="放大查看显示设置截图" data-i18n-aria="zoomAria">
+                  <img
+                    src="./assets/img/screenshots/display-windows-zh.png"
+                    data-src-zh="./assets/img/screenshots/display-windows-zh.png"
+                    data-src-en="./assets/img/screenshots/display-windows-en.png"
+                    alt="Windows 原生显示设置：主题、语言、悬浮按钮与背景透明度滑块"
+                    data-i18n-alt="altDisplay"
+                    width="840"
+                    height="560"
+                    loading="lazy"
+                  />
+                </button>
+              </div>
+              <div class="panel-copy">
+                <h3 data-i18n="panelDisplayTitle">让悬浮控制自然融入你的桌面</h3>
+                <p data-i18n="panelDisplayBody">
+                  外观支持跟随系统、浅色与深色模式，语言支持跟随系统、简体中文、繁体中文与英文。“背景透明度”滑块仅调节浮窗底板透明度，确保数字与图标始终清晰可读。
+                </p>
+                <ul class="panel-points">
+                  <li data-i18n="panelDisplayPt1">五大清晰设置分页：账户、显示、提醒、手机推送、关于应用</li>
+                  <li data-i18n="panelDisplayPt2">支持按需开启登录时启动，拖动位置与显示偏好跨重启保留</li>
+                  <li data-i18n="panelDisplayPt3">断开外接显示器后自动约束浮窗到可见屏幕工作区，避免“找不到窗口”</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <!-- Panel 5: Updates -->
+          <div class="gallery-panel" role="tabpanel" id="panel-updates" aria-labelledby="tab-updates" data-gallery-panel="updates" hidden>
+            <div class="panel-split">
+              <div class="panel-media">
+                <button type="button" class="stage-img-trigger" data-lightbox-trigger aria-label="放大查看应用内更新截图" data-i18n-aria="zoomAria">
+                  <img
+                    src="./assets/img/screenshots/updates-windows-zh.png"
+                    data-src-zh="./assets/img/screenshots/updates-windows-zh.png"
+                    data-src-en="./assets/img/screenshots/updates-windows-en.png"
+                    alt="Windows 原生应用内更新下载进度与取消按钮（示例版本号）"
+                    data-i18n-alt="altUpdates"
+                    width="840"
+                    height="560"
+                    loading="lazy"
+                  />
+                </button>
+              </div>
+              <div class="panel-copy">
+                <h3 data-i18n="panelUpdatesTitle">在应用内下载、校验、安装并自动重启</h3>
+                <p data-i18n="panelUpdatesBody">
+                  启动约 10 秒后自动检查更新，成功后每 24 小时检查一次，绝不静默自动安装。点击“立即更新”后校验官方 GitHub 资产的大小、SHA-256 与来源证明，交接前随时可取消，异常自动回退旧版本。
+                </p>
+                <ul class="panel-points">
+                  <li data-i18n="panelUpdatesPt1">支持稍后提醒（24 小时）或跳过指定版本，完全尊重用户节奏</li>
+                  <li data-i18n="panelUpdatesPt2">v1.7.0 新增默认关闭的“内测体验”，需二次确认才接收公开 Beta 提示</li>
+                  <li data-i18n="panelUpdatesPt3">保留隔离账户与所有设置，标准安装路径下即可平滑原地升级</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <p class="gallery-footnote" data-i18n="galleryFootnote">
+          说明：提醒矩阵、消息历史、显示设置与更新截图取自源码原生 AppKit / WPF 渲染并使用示例测试数据（如 1.0.0 / 999.0.0 为测试夹具），不代表真实账户信息。
+        </p>
+      </div>
+    </section>
+
+    <!-- Download & Installation -->
+    <section class="section" id="download">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker" data-i18n="downloadKicker">获取应用</p>
+          <h2 class="section-title" data-i18n="downloadTitle">下载 QuotaBar 最新正式版</h2>
+          <p class="section-desc" data-i18n="downloadDesc">
+            macOS 与 Windows 共用统一版本，直接从 GitHub Releases 分发，附带完整 SHA-256 校验与来源证明。
+          </p>
+        </div>
+
+        <!-- Live feed status bar -->
+        <div class="feed-bar" id="feed-bar" aria-live="polite">
+          <div class="feed-bar-main">
+            <span class="feed-badge" id="feed-version-badge">v1.7.0</span>
+            <span class="feed-meta" id="feed-status-text" data-i18n="feedStaticNotice">
+              正在读取 ./updates.json 最新版本信息（已内置 GitHub Releases 兜底链接）…
+            </span>
+          </div>
+          <div class="feed-bar-actions">
+            <a
+              class="text-link"
+              id="feed-release-notes-link"
+              href="https://github.com/JaceHwang/QuotaBar/releases/tag/v1.7.0"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-i18n="viewReleaseNotes"
+            >查看发布说明</a>
+            <a
+              class="text-link"
+              href="https://github.com/JaceHwang/QuotaBar/releases/latest"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-i18n="allReleasesLink"
+            >GitHub 最新发布页</a>
+          </div>
+        </div>
+
+        <!-- Optional Beta strip (shown dynamically if beta entry exists and is newer) -->
+        <div class="beta-banner" id="beta-banner" hidden>
+          <span class="beta-pill">Beta</span>
+          <span id="beta-banner-text"></span>
+          <a id="beta-banner-link" class="text-link" href="https://github.com/JaceHwang/QuotaBar/releases" target="_blank" rel="noopener noreferrer" data-i18n="betaViewLink">查看预发布详情</a>
+        </div>
+
+        <!-- Platform Download Cards -->
+        <div class="download-grid">
+          <article class="download-card" id="card-macos" data-platform-card="macos">
+            <div class="download-card-head">
+              <div class="platform-badge">
+                <svg class="platform-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83ZM13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11Z" />
+                </svg>
+                <span>macOS</span>
+              </div>
+              <span class="detected-tag" id="detected-macos" hidden data-i18n="detectedDevice">当前系统</span>
+            </div>
+
+            <h3 class="download-card-title" data-i18n="macosCardTitle">macOS Apple Silicon</h3>
+            <p class="download-card-version">
+              <span id="macos-version">v1.7.0</span>
+              <span class="dot-sep" aria-hidden="true">·</span>
+              <span id="macos-minos" data-i18n="macosMinOs">macOS 14+ (arm64)</span>
+            </p>
+            <p class="download-card-note" data-i18n="macosCardNote">
+              包含官方 Codex 0.144.1 运行时，本地签名（未经过 Developer ID 公证），标准安装位置为 /Applications/QuotaBar.app。
+            </p>
+
+            <div class="download-card-actions">
+              <a
+                class="btn btn-primary btn-full"
+                id="macos-download-btn"
+                href="https://github.com/JaceHwang/QuotaBar/releases/download/v1.7.0/codex-quota-v1.7.0-macos-arm64.dmg"
+                rel="noopener noreferrer"
+              >
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+                <span id="macos-download-label" data-i18n="macosDownloadBtn">下载 macOS DMG 安装包</span>
+              </a>
+              <div class="download-sublinks">
+                <a
+                  id="macos-release-link"
+                  href="https://github.com/JaceHwang/QuotaBar/releases/tag/v1.7.0"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-i18n="checksumAndAssets"
+                >校验文件与完整资产</a>
+                <a
+                  href="https://github.com/JaceHwang/QuotaBar/blob/main/docs/MACOS_STANDALONE.zh-CN.md"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-i18n="macosGuideLink"
+                >macOS 安装指南</a>
+              </div>
+            </div>
+          </article>
+
+          <article class="download-card" id="card-windows" data-platform-card="windows">
+            <div class="download-card-head">
+              <div class="platform-badge">
+                <svg class="platform-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M3 5.55 10.35 4.5v7.05H3V5.55Zm0 12.9 7.35 1.05v-7H3v5.95Zm8.25 1.18L21 21v-8.45h-9.75v7.08Zm0-15.26v7.18H21V3l-9.75 1.37Z" />
+                </svg>
+                <span>Windows</span>
+              </div>
+              <span class="detected-tag" id="detected-windows" hidden data-i18n="detectedDevice">当前系统</span>
+            </div>
+
+            <h3 class="download-card-title" data-i18n="windowsCardTitle">Windows 11 x64</h3>
+            <p class="download-card-version">
+              <span id="windows-version">v1.7.0</span>
+              <span class="dot-sep" aria-hidden="true">·</span>
+              <span id="windows-minos" data-i18n="windowsMinOs">Windows 11 x64</span>
+            </p>
+            <p class="download-card-note" data-i18n="windowsCardNote">
+              自包含 .NET 10 与官方 Codex 0.144.1 运行时（未代码签名），每用户安装到 %LOCALAPPDATA%\Programs\QuotaBar，无需管理员权限。
+            </p>
+
+            <div class="download-card-actions">
+              <a
+                class="btn btn-primary btn-full"
+                id="windows-download-btn"
+                href="https://github.com/JaceHwang/QuotaBar/releases/download/v1.7.0/QuotaBar-1.7.0-windows-x64.zip"
+                rel="noopener noreferrer"
+              >
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+                <span id="windows-download-label" data-i18n="windowsDownloadBtn">下载 Windows ZIP 安装包</span>
+              </a>
+              <div class="download-sublinks">
+                <a
+                  id="windows-release-link"
+                  href="https://github.com/JaceHwang/QuotaBar/releases/tag/v1.7.0"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-i18n="checksumAndAssets"
+                >校验文件与完整资产</a>
+                <a
+                  href="https://github.com/JaceHwang/QuotaBar/blob/main/docs/WINDOWS_STANDALONE.zh-CN.md"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-i18n="windowsGuideLink"
+                >Windows 安装指南</a>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <!-- Live release notes disclosure (populated from ./updates.json if available) -->
+        <details class="release-notes-box" id="release-notes-box" hidden>
+          <summary data-i18n="releaseNotesSummary">展开当前版本更新摘要（来自 updates.json）</summary>
+          <pre class="release-notes-pre" id="release-notes-content"></pre>
+        </details>
+
+        <!-- Installation Steps -->
+        <div class="install-guide">
+          <div class="install-guide-head">
+            <h3 data-i18n="installTitle">简明安装指引</h3>
+            <div class="install-tabs" role="tablist" aria-label="安装平台切换" data-i18n-aria="installTabsAria">
+              <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" aria-controls="install-macos" id="tab-install-macos" data-install-tab="macos">macOS</button>
+              <button type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="install-windows" id="tab-install-windows" data-install-tab="windows">Windows</button>
+            </div>
+          </div>
+
+          <div class="install-panel is-active" role="tabpanel" id="install-macos" aria-labelledby="tab-install-macos" data-install-panel="macos">
+            <ol class="install-steps">
+              <li data-i18n="installMacStep1">从上方或发布页下载 DMG 并核对 <code>CODEX-QUOTA-SHA256SUMS.txt</code>。</li>
+              <li data-i18n="installMacStep2">打开 DMG，使用同发布页附带的事务安装脚本安装到 <code>/Applications/QuotaBar.app</code>（推荐，自动保留账户并支持回退）：</li>
+            </ol>
+            <div class="code-box">
+              <pre><code>python3 install-macos-standalone.py install --candidate '/Volumes/QuotaBar/QuotaBar.app'</code></pre>
+              <button
+                type="button"
+                class="copy-btn"
+                data-copy-text="python3 install-macos-standalone.py install --candidate '/Volumes/QuotaBar/QuotaBar.app'"
+                data-i18n="copyCmd"
+              >复制命令</button>
+            </div>
+            <p class="install-tip" data-i18n="installMacTip">
+              提示：安装包为本地签名，未完成 Developer ID 公证；首次打开若被系统拦截，请在“隐私与安全性”中确认允许。低于 v1.4.0 的旧版需先手动安装一次以获得应用内更新助手。
+            </p>
+          </div>
+
+          <div class="install-panel" role="tabpanel" id="install-windows" aria-labelledby="tab-install-windows" data-install-panel="windows" hidden>
+            <ol class="install-steps">
+              <li data-i18n="installWinStep1">下载 ZIP 后核对 <code>QUOTABAR-WINDOWS-SHA256SUMS.txt</code>，并将整个压缩包完整解压到用户目录（不要只复制单个 exe）。</li>
+              <li data-i18n="installWinStep2">双击运行 <code>QuotaBar/setup/QuotaBar.Setup.exe</code>，或在 PowerShell 中执行以下命令安装到 <code>%LOCALAPPDATA%\Programs\QuotaBar</code>：</li>
+            </ol>
+            <div class="code-box">
+              <pre><code>&amp; '.\QuotaBar\setup\QuotaBar.Setup.exe' install</code></pre>
+              <button
+                type="button"
+                class="copy-btn"
+                data-copy-text="&amp; '.\QuotaBar\setup\QuotaBar.Setup.exe' install"
+                data-i18n="copyCmd"
+              >复制命令</button>
+            </div>
+            <p class="install-tip" data-i18n="installWinTip">
+              提示：安装包未代码签名，请通过校验文件确认来源完整；升级同样会保留隔离账户和偏好设置，应用内更新需使用标准每用户安装目录。
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Privacy, Architecture & Docs -->
+    <section class="section section-tinted" id="privacy">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker" data-i18n="privacyKicker">架构与透明承诺</p>
+          <h2 class="section-title" data-i18n="privacyTitle">隐私边界清晰，所有行为可审计</h2>
+        </div>
+
+        <div class="trust-grid">
+          <article class="trust-card">
+            <h3 data-i18n="trustCard1Title">无遥测、无自建中转服务器</h3>
+            <p data-i18n="trustCard1Body">
+              额度与身份信息直接由内嵌的官方 Codex 运行时获取，凭据仅存在本机隔离目录。Bark 手机推送默认关闭，启用时 Device Key 仅存于 macOS Keychain 或 Windows Credential Manager。
+            </p>
+          </article>
+
+          <article class="trust-card">
+            <h3 data-i18n="trustCard2Title">开源验证与公开更新源</h3>
+            <p data-i18n="trustCard2Body">
+              所有正式版资产与 SHA-256 校验、来源证明一同公开于 GitHub Releases，双平台原生 CI 覆盖界面、安装事务与更新回退。本站点同时托管客户端公开更新源 <code>updates.json</code>。
+            </p>
+          </article>
+
+          <article class="trust-card">
+            <h3 data-i18n="trustCard3Title">文档与技术资源</h3>
+            <ul class="doc-links-list">
+              <li><a href="https://github.com/JaceHwang/QuotaBar/blob/main/docs/README.md" target="_blank" rel="noopener noreferrer" data-i18n="docIndex">完整文档索引</a></li>
+              <li><a href="https://github.com/JaceHwang/QuotaBar/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener noreferrer" data-i18n="docArch">系统架构与边界</a></li>
+              <li><a href="https://github.com/JaceHwang/QuotaBar/blob/main/docs/PRIVACY.md" target="_blank" rel="noopener noreferrer" data-i18n="docPrivacy">隐私与数据说明</a></li>
+              <li><a href="https://github.com/JaceHwang/QuotaBar/blob/main/docs/IN_APP_UPDATES.zh-CN.md" target="_blank" rel="noopener noreferrer" data-i18n="docUpdates">应用内更新与回退</a></li>
+              <li><a href="https://github.com/JaceHwang/QuotaBar/blob/main/docs/BARK_MOBILE_PUSH.zh-CN.md" target="_blank" rel="noopener noreferrer" data-i18n="docBark">Bark 手机推送配置</a></li>
+              <li><a href="https://github.com/JaceHwang/QuotaBar/blob/main/docs/TROUBLESHOOTING.md" target="_blank" rel="noopener noreferrer" data-i18n="docTrouble">故障排查与恢复</a></li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img
+          class="brand-icon"
+          src="./assets/img/icon-light.png"
+          data-icon-light="./assets/img/icon-light.png"
+          data-icon-dark="./assets/img/icon-dark.png"
+          alt=""
+          width="24"
+          height="24"
+        />
+        <span>QuotaBar</span>
+        <span class="footer-sep" aria-hidden="true">·</span>
+        <span class="footer-license" data-i18n="footerLicense">开源独立桌面工具 · MIT License</span>
+      </div>
+
+      <div class="footer-links">
+        <a href="https://github.com/JaceHwang/QuotaBar" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/JaceHwang/QuotaBar/releases" target="_blank" rel="noopener noreferrer" data-i18n="footerReleases">Releases</a>
+        <a href="https://github.com/JaceHwang/QuotaBar/issues" target="_blank" rel="noopener noreferrer" data-i18n="footerIssues">反馈问题</a>
+        <a href="./updates.json" data-i18n="footerFeed">updates.json</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Lightbox dialog for crisp full-size screenshot inspection -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="图片大图预览" data-i18n-aria="lightboxAria" hidden>
+    <div class="lightbox-backdrop" data-lightbox-close></div>
+    <div class="lightbox-frame">
+      <button type="button" class="lightbox-close" data-lightbox-close aria-label="关闭预览" data-i18n-aria="lightboxCloseAria">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+      <img id="lightbox-img" src="./assets/img/icon-light.png" alt="" />
+      <p class="lightbox-caption" id="lightbox-caption"></p>
+    </div>
+  </div>
+
+  <script src="./assets/js/main.js" defer></script>
+</body>
+</html>
