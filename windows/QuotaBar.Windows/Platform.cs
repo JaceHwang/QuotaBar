@@ -57,7 +57,10 @@ internal static class Platform {
         using var key=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
         if(enabled) key.SetValue("QuotaBar",'"'+Path.Combine(AppContext.BaseDirectory,"QuotaBar.exe")+'"'); else key.DeleteValue("QuotaBar",false);
     }
-    public static void OpenUrl(string url) { Process.Start(new ProcessStartInfo(url) { UseShellExecute=true }); }
+    public static void OpenUrl(string url) {
+        if(!Uri.TryCreate(url,UriKind.Absolute,out var uri) || (uri.Scheme!=Uri.UriSchemeHttp && uri.Scheme!=Uri.UriSchemeHttps)) return;
+        Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute=true });
+    }
 }
 
 internal sealed class OwnedJob : IDisposable {
