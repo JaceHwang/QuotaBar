@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.0](https://github.com/JaceHwang/QuotaBar/compare/v1.7.0...v1.8.0) (2026-11-30)
+
+
+### Features
+
+* **settings:** enable official website link on macOS and Windows ([#89](https://github.com/JaceHwang/QuotaBar/issues/89)) ([de41c68](https://github.com/JaceHwang/QuotaBar/commit/de41c6835db5e448845d5d3da8aeecf6e2be548c))
+
 ## [1.7.0](https://github.com/JaceHwang/QuotaBar/compare/v1.6.0...v1.7.0) (2026-11-16)
 
 
