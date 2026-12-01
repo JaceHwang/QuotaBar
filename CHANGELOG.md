@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.1-beta.2](https://github.com/JaceHwang/QuotaBar/compare/v1.7.1-beta.1...v1.7.1-beta.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* **macos:** prevent notification bubble crashes in packaged apps ([b361cd7](https://github.com/JaceHwang/QuotaBar/commit/b361cd73c82c648fc96a500f8159cb4a956a57d9))
+
 ## [1.7.1-beta.1](https://github.com/JaceHwang/QuotaBar/compare/v1.7.0-beta.8...v1.7.1-beta.1) (2026-12-01)
 
 
