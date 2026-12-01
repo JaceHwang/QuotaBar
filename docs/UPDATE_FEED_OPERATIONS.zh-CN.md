@@ -34,11 +34,21 @@ Beta 的 Release Please 配置从 `beta.1` 开始，之后按预发布序号递�
 ## 本地检查
 
 - python3 scripts/test-update-feed.py
+- python3 scripts/test-pages-site.py
 - python3 scripts/generate-update-feed.py --output .dist/update-site/updates.json（需要已配置的 gh 读取公开发布）
+- python3 scripts/build-pages-site.py --output .dist/update-site --require-feed
 - ./governance check all（完整 Swift/Core/安装事务及 Windows 编译）
 - Windows 原生：dotnet run --project windows/QuotaBar.Windows.Tests --configuration Release
 
 通知权限的真实 OS 对话框、勿扰抑制、退出/重新启动点击行为和签名身份升级必须用实际安装件检查，mock网络与截图不能代替。
+
+## 静态产品介绍页与更新清单共址发布
+
+GitHub Pages 根目录 `https://jacehwang.github.io/QuotaBar/` 同时托管纯静态产品介绍页（`site/` + `docs/images/` 原生截图）与客户端自动更新源 `updates.json`：
+
+- `scripts/generate-update-feed.py --output .dist/update-site/updates.json` 保持零改动，继续生成 schemaVersion=1 清单。
+- `scripts/build-pages-site.py --output .dist/update-site --require-feed` 在保留既有 `updates.json` 的前提下组装静态介绍页资源，校验全部相对路径（兼容 `/QuotaBar/` 子路径）及 `updates.json` 完整性，并写入 `.nojekyll`。
+- `.github/workflows/update-feed.yml` 保留原有 `Publish release platform` 成功触发与手动 `workflow_dispatch`，新增 `main` 分支静态站点路径变更触发（仍受 `vars.QUOTABAR_UPDATE_FEED_ENABLED == 'true'` 开关控制并始终检出默认分支受控脚本）。
 # 更新内容字段
 
 平台条目可包含可选 `summary`（系统提醒摘要）和 `releaseNotes`（应用内完整纯文本说明）。生成器从该平台已验证的公开 Release 正文生成：摘要优先取前三条列表项，正文转为纯文本，链接保留标题，移除 HTML 标签和 Markdown 标记。摘要最多 240 个字符、正文最多 16000 个字符，不加载外部 HTML。
