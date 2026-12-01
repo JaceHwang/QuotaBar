@@ -4,6 +4,20 @@ import QuotaCore
 @testable import CodexQuota
 
 @MainActor final class CharacterNotificationBubbleTests: XCTestCase {
+    func testBubbleUsesProvidedPackagedResourcesAndSurvivesMissingBundle() throws {
+        let package = try XCTUnwrap(QuotaResourceBundle.resolve())
+        var calls = 0
+        let bubble = CharacterNotificationBubble(resourceBundle: { calls += 1; return package })
+        let message = ExperienceNotification(id: "resource", kind: .update, epoch: nil, title: "Update", body: "Available", createdAt: Date())
+        let rendered = bubble.content(message: message, dark: false, language: .english, width: 420)
+        XCTAssertEqual(calls, 1)
+        XCTAssertNotNil(try XCTUnwrap(tree(rendered).compactMap { $0 as? NSImageView }.first).image)
+        let missing = CharacterNotificationBubble(resourceBundle: { nil })
+        let fallback = missing.content(message: message, dark: false, language: .english, width: 420)
+        XCTAssertNil(try XCTUnwrap(tree(fallback).compactMap { $0 as? NSImageView }.first).image)
+        XCTAssertTrue(tree(fallback).compactMap { $0 as? NSTextField }.contains { $0.stringValue == "Update" })
+        XCTAssertTrue(tree(fallback).compactMap { $0 as? NSButton }.contains { $0.identifier?.rawValue == "notification.acknowledge" })
+    }
     func testCompactReferenceUsesMeasuredBodyHeight() throws {
         let bubble = CharacterNotificationBubble()
         let short = ExperienceNotification(id: "compact", kind: .recovery, epoch: nil, title: "额度已恢复", body: "5 小时剩余 100% · 7 天剩余 36%", createdAt: Date())
