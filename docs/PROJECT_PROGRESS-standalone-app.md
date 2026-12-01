@@ -1,5 +1,23 @@
 # 独立额度应用开发进度
 
+### 2026-11-30 设置界面启用官方网站入口（macOS & Windows 双端）
+
+将已上线的 QuotaBar 官网地址 `https://jacehwang.github.io/QuotaBar/` 接入双端设置界面“关于应用 / 相关链接”区域，替换此前的“待上线”禁用占位项，保持双端视觉层级、三语本地化（zh-CN / zh-TW / en）与外部链接安全打开行为一致：
+
+- 共享常量：分别在 `native/Sources/QuotaCore/ProductLinks.swift` 与 `windows/QuotaBar.Core/ProductLinks.cs` 收敛 `OfficialWebsite`（`https://jacehwang.github.io/QuotaBar/`）、`OfficialWebsiteDisplay`（`jacehwang.github.io/QuotaBar`）、`Repository` 与 `Issues` 常量，并在双端 Core 单元测试中校验。
+- macOS 端：`SettingsLinks.website` 与 `AboutSettingsView` 启用 `about.website` 入口（文案为“官方网站 ↗ / 官方網站 ↗ / Official website ↗”，副标题为 `jacehwang.github.io/QuotaBar`，悬停提示为完整官网 URL），点击复用 `NSWorkspace.shared.open` 在默认浏览器打开，并在 `SettingsGuideTests` 补充三语文案与点击打开回归断言。
+- Windows 端：`SettingsWindow` 的“关于应用 / 相关链接”卡片启用 `settings-website` 入口，与 GitHub / 问题反馈共享同一 `Link(...)` 按钮样式与排版（副标题为 `jacehwang.github.io/QuotaBar`，Tooltip 为完整官网 URL），复用 `Platform.OpenUrl`（补充绝对 `http`/`https` 协议校验后再调用 `Process.Start` `UseShellExecute = true`），并在 `QuotaBar.Windows.Tests` 更新并补充三语文案及点击打开回归断言。
+
+状态：本机 macOS 已完成快速治理检查、macOS Swift 单元测试（192 项全通，含新增官网链接三语/点击测试与设置界面渲染截图）、安装事务（14 项）、启动清理（3 项）与签名选择测试；本机未安装 .NET 10 SDK，Windows 编译与原生 UI 测试（含 `QuotaBar.Core.Tests`、`TactilePortable.Tests` 与 `QuotaBar.Windows.Tests`）交由 GitHub macOS/Windows CI 全量验证。不修改产品版本、不改动发布资产、不自动合并 PR；双端实机安装验收待 CI 通过及后续发布/实机验证。当前仓库不含 `.project-board/board.md` 且会话未提供进度看板工具，已直接在本路线图记录状态与边界，未手工生成看板文件。
+
+### 2026-11-30 GitHub Pages 纯静态产品介绍页集成
+
+在保持 `updates.json` 生成逻辑、路径与 schemaVersion=1 校验零破坏的前提下，新增 `site/` 纯静态中英双语产品介绍页（支持浏览器语言自动检测与手动持久化切换、自动/浅/深主题切换、原生 AppKit/WPF 界面预览图集、`./updates.json` 实时版本读取与 GitHub Releases 静态兜底链接、macOS/Windows 简明安装指引），全部本地资源使用相对路径以兼容 `https://jacehwang.github.io/QuotaBar/` 子路径部署。
+
+新增 `scripts/build-pages-site.py` 与 `scripts/test-pages-site.py`（已接入 `.governance/project/check-fast`），更新 `.github/workflows/update-feed.yml` 保留 `Publish release platform` 完成后自动触发与手动 `workflow_dispatch`，补充默认分支静态站点路径推送触发并继续受仓库变量 `QUOTABAR_UPDATE_FEED_ENABLED == 'true'` 控制。
+
+状态：本地静态组装、`scripts/test-update-feed.py`（14 项）、`scripts/test-pages-site.py`（6 项）、快速治理检查、macOS Swift 单元测试（192 项）、macOS 安装事务/启动清理/签名测试与 `/QuotaBar/` 本地子路径无头浏览器端到端验证均通过；本机未安装 .NET 10 SDK，`.governance/project/check-full` 中的 `dotnet` 检查未在本机执行，交由 GitHub macOS/Windows CI 全量验证。不修改产品版本、不改动客户端安装包资产、不自动合并 PR，公网 Pages 上线待 PR 审阅合并至 `main` 后由 `update-feed.yml` 执行。当前仓库不含 `.project-board/board.md` 且会话未提供进度看板工具，已直接在本路线图记录状态与边界，未手工生成看板文件。
+
 ### 2026-11-02 Windows 设置保存与更新助手等待修复
 
 用户授权把本机验证的改动提交远程草稿。消息已读兼容修复已随 PR62 合并；
@@ -1335,3 +1353,57 @@ Windows 11 build 26200 上事务安装精确候选成功，旧安装备份 backu
 ### 2026-11-16 提醒修复草稿同步准备
 
 用户授权推送本工作区全部改动，继续使用现有草稿 PR #84 和 codex/fix/reminder-controls。推送前再次执行 QUOTABAR_DRAFT_SYNC=1 governance check sync：快速检查、Core 与提醒存储回归、Windows 应用及安装器构建、原生 UI 套件（含透明浮窗与退出）通过。已安装的本地候选仍为 47c4637 加未提交源码快照，实机验证不冒充精确提交构建；完整手机推送及 macOS 实机仍待验证。项目进度工具和看板文件不可用，现有路线图记录继续保留。
+
+### 2026-11-16 PR #84 本地整合与测试版准备
+
+用户授权将 PR #84 整合并推送内测版。已在独立工作区的 `codex/fix/integrate-reminder-controls` 将 beta.7 基线快进至 47c4637f2f63968086316a64f221be77d6dcccb3；原工作区未提交的 beta.7 发布记录予以保留。GitHub Actions 43802030965（push）及 43802061622（PR）的 macOS、Windows CI 和治理均通过；本机 `./governance check all` 退出 0，macOS Swift 192 项通过，Windows 应用、安装器及原生测试项目跨编译通过。本机并非 Windows 原生测试环境。
+
+macOS 基于干净提交 47c4637 构建开发候选，DMG SHA-256 `5dad6f88448b6372a4964d258e761c8e8b8b66eeedae61f9e7580fb34dd02592`；签名、DMG 校验、隔离启动与退出通过。候选已通过可恢复安装器安装，签名及已安装可执行文件与候选一致，设置窗口可打开；尚未验证实际悬停光标和完整交互。用户确认 Windows 前候选 `a5e9fe26aeed7beae24be96e66512d02f843c599b1fac131e78ab15cba77842c` 的提醒页布局和悬停正常；该候选来自 beta.7 加未提交工作区，不是精确提交 47c4637，Windows 原生测试此前发生透明浮窗命中区失败，未将其标记通过。PR 构建候选来源为 GitHub 合成合并提交 d11b0e2b46f116dcce846a28a03715d5ea706058，ZIP SHA-256 `d235ab0fa2ed7ae39e331a3a5c6938cda715e3a901ffb45371fb9b41f6f10c4b`；不能直接称为精确提交候选。push CI 的精确提交候选正在下载核验。PR 仍为草稿，未合并远端、未生成新版本或发布。下一步完成精确提交两端设备验收，记录同一源码提交及两候选摘要，再按 Release Please 和精确标签双平台 CI 流程发布 beta。
+
+补充：GitHub PR 合成合并提交 d11b0e2 与 47c4637 的 Git 文件树一致。push CI 43802030965 产物的来源记录为干净的 47c4637，Windows 候选 ZIP SHA-256 `bfac5ecafce85ddeb2d0d6df4cde576bddb536ddb7e3dce04daf95380833da84`，已完整下载，清单摘要及 ZIP 完整性验证通过；尚未在 Windows 设备安装验收。macOS 已安装候选二进制 SHA-256 `f758ee06b1b8f17260a47984278b9fa2f7e49b40c825db1410f2605b094739e1` 与构建结果一致，设置窗口已打开；实际鼠标悬停及拖动待用户确认。
+
+### 2026-11-16 PR #84 最新提交发布准备
+
+用户再次授权合并并发布测试版，PR 最新提交为 50837446e3fcb274d8c55aba99ef0479b203249f，已在本地快进；原未提交的项目记录经 stash 后完整恢复。用户确认 Windows 已验收精确提交 5083744 的候选，候选 SHA-256 待用户提供；PR 原记录中 1693c696 包为提交前工作区快照，保留原有区分。用户报告不自动等同于测试日志或包摘要，不能据此虚构包散列或原生测试细节。
+
+macOS 从干净的 5083744 构建候选，DMG SHA-256 `0ed8f03528c4c790e9d5acad95fe3b971698a01eb30976bb498a83ad13b767e4`；隔离启动退出、DMG 校验和严格签名验证通过。安装器完成可恢复安装，已安装二进制 SHA-256 `44be00d6bd11909c5522ac5b4de62367c1228166466f24b90e663b930b328574` 与候选一致，进程运行，设置提醒页可打开；鼠标手形与拖动尚未实测。`./governance check all` 对该提交退出 0，Swift 192 项及跨平台核心和 Windows 交叉编译通过。GitHub 双平台 CI 正在运行；未合并、未发布。下一步获得 Windows 精确候选摘要并记录设备结果，等待最新 PR CI，通过后合并，使用 Release Please 与准确标签 CI 发布 beta。
+
+最新提交 5083744 的 GitHub push CI 43822552849 和 PR CI 43822558870 的 macOS、Windows 全部通过；治理运行 43822552636、43822558838 均通过。已在草稿 PR 中记录 macOS 候选摘要、设备结果及用户报告的 Windows 精确提交验收；Windows 候选 SHA-256 仍待用户提供，不能将前一个提交前工作区候选的摘要冒充为新候选。仍未合并或发布。
+
+用户提供 Windows 精确提交 5083744 的实机验收候选 SHA-256 `6b7b1bbfc664e1bbcdb0304e4ad3b904736597bdac7ecb2807bcbed932362171`，已按用户报告与 macOS 同提交候选、实际设备结果一并记录于草稿 PR #84。用户报告的 Windows 验收细节未额外推断；macOS 指针和拖动、Windows 手机推送端到端仍未验收。
+
+PR #84 已以 squash 合并到 beta 分支，合并提交 `afd8eccb52d7a029e18432f864b6a4c7551e01e5` 与已验收的 5083744 文件树完全一致。Release Please 生成版本 PR #85，准确 head `a2bab2e3f48386eacd19727b61ce57d7b6dde079`；核对版本、manifest 均为 1.7.0-beta.8，变更日志包含本次修复。机器人 PR 自动检查显示 action_required 且无作业，按既有流程手动对该版本 PR 分支触发完整 CI 43824672003 与治理 43824661786；等待结果，未合并版本 PR 或发布。
+
+版本 PR 85 的手动 CI 43824672003 与治理 43824661786 在准确 head a2bab2e 双平台通过；GitHub 未将 workflow_dispatch 的检查关联到 PR，直接合并被分支策略拒绝。未使用 admin 或绕过策略。按项目既有做法关闭并重新打开同一 PR，前后 head a2bab2e 与 base afd8ecc 不变，触发 PR 事件 CI 43826115892 和治理 43826115789；旧自动机器人运行未执行作业，当前显示失败，保留记录，等待新的必需检查。
+
+版本 PR #85 的 PR 事件 CI 43826115892（macOS 与 Windows）及治理 43826115789 全部通过；以精确 head a2bab2e squash 合并为 `c164acb057f98ad3acca851c1a99818d0d640c30`。首次合并请求因 GitHub API EOF 返回失败，经核实 PR 仍开放后重试成功。Release Please 工作流 43827796396 正在生成 beta.8 草稿和标签；准确标签双平台 CI 与发布尚未完成。
+
+准确标签 `v1.7.0-beta.8` 指向 c164acb。准确提交 CI 43827796481 首次运行 macOS 通过，Windows 在 native in-app update 测试中已通过 beta-happy，但后续卸载清理的目录移动返回 IOException「Access ... is denied」并失败，根因未确认；此前版本 PR 的两次双平台 CI 已通过，不替代准确标签检查。已启动该准确提交完整 CI 的第 2 次尝试，保留失败证据并等待双平台结果；治理 43827796342 通过，资产尚未发布。
+
+准确标签 CI 43827796481 第二次完整运行在 c164acb 上 macOS 和 Windows 均通过；首次 Windows 卸载 Access denied 失败保留，原因未确认。确认 beta.8 发行页为预发布草稿、无现有资产后，启动 Windows 平台发布作业 43831383094；macOS 待 Windows 发布结束后再启动，避免并发修改发行说明。
+
+Windows 发布作业 43831383094 通过，beta.8 预发布页 Windows 为 available；ZIP 官方 SHA-256 `408095d5b4d4ef90307c5947efb79e47663efeae57af61ebfa95f27d9654b2f2`，macOS 仍 pending。已启动 macOS 发布作业 43831896732；两端资产和更新源尚待最终复核。
+
+beta.8 发布完成：准确标签 v1.7.0-beta.8 指向 `c164acb057f98ad3acca851c1a99818d0d640c30`。准确标签 CI 43827796481 第 2 次运行 macOS 与 Windows 均通过；第 1 次 Windows 在 beta-happy 后卸载目录移动时访问被拒绝，原因未确认，保留失败记录。Windows 平台发布 43831383094 和 macOS 平台发布 43831896732 均成功，发行页为公开 prerelease，两端 available。Windows ZIP 官方 SHA-256 `408095d5b4d4ef90307c5947efb79e47663efeae57af61ebfa95f27d9654b2f2`，macOS DMG 官方 SHA-256 `4211150f4a95468b0deb02ee9ff30d4abca335ff640f7476e4f1758d0a288481`；两端公网校验单和来源文件下载后摘要与发行 API 一致，来源提交均为准确标签提交；两端下载地址重试后首字节 Range 返回 206。未重新完整下载 Windows ZIP 或 macOS DMG。更新源作业 43833590487 通过，公网 beta 两端均为 1.7.0-beta.8，stable 两端及 GitHub latest 保持 1.6.0。Windows 实机精确候选验收和摘要由用户提供；macOS 设备安装并打开设置页，光标/拖动及 Windows 手机通道端到端仍未验收。发布版本资产未在本机实际安装测试。
+
+### 2026-11-16 v1.7.0 正式版推广准备
+
+用户明确授权将 v1.7.0-beta.8 的双平台功能发布为 1.7.0 正式版。main 当前 626b600、产品版本 1.6.0，beta.8 的准确标签为 c164acb；main 独有提交为早期 beta 功能的 squash 合并，后续 beta 包含追加修复。计划基于最新 main 创建功能分支，将 beta.8 产品源码与测试快照推广到 main，保留 main 的版本文件与正式变更日志以便由 Release Please PR #70 生成版本；保留本地既有未提交进度。功能 PR 记录 5083744 双设备候选 SHA 和实际验收范围，功能与版本 PR 均等待双平台 CI、治理；仅以准确正式标签通过 CI 后发布双平台。既有 macOS 光标拖动、Windows 手机推送实机未验收，以及 beta.8 首次标签 Windows CI 清理失败、第二次通过，均如实记录。
+
+正式版推广分支基于 main 626b600 构建：暂存快照除正式版本源、正式 CHANGELOG 和追加进度外，所有文件与 beta.8 c164acb 一致；版本仍为 1.6.0，预留 Release Please 生成 1.7.0。独立审查确认 main 的 beta.1 发布记录保留，发现 README 双语页面尚指向 1.6.0，且旧版实际 macOS 安装位置为用户 Applications；正式资产发布后需更新下载入口与全局安装说明。本机全量治理检查进行中，尚未推送或发布。
+
+推广快照本机 `./governance check all` 退出 0：macOS Swift 测试及安装夹具、跨平台核心检查和 Windows 应用、安装器、原生测试项目交叉编译通过；更新进度后的 `.governance/project/check-fast` 亦通过。独立审查未发现快照遗漏，README 固定下载版本和安装路径问题安排在正式资产发布后修正。尚未提交或推送。
+
+推广源码已本地提交 e49cfdc，完整检查通过；两次常规 Git 推送在本机钩子成功后遇 GitHub TLS 中断。通过 GitHub API 创建远端提交 d97ecd4052f2fffd8ffca7d4b8b8252f32be8e9f，其 Git tree `713f0a979adaf925fa9a945c047c4fb03ba4ae87` 与本地 e49cfdc 精确一致、父提交为 main 626b600。PR #86 已创建，记录同一来源的两端候选摘要、实测边界和首次 beta 标签 CI 失败；双平台 CI 与治理正在执行。下一步等 PR 检查通过后合并，再核查 Release Please 的 1.7.0 版本 PR。
+
+推广 PR #86 已以 d97ecd4 的准确 head 合并为 main 提交 `2b037c70cc4c1b32d43dd189497bac1f34ee42b1`；PR CI 43867959961、push CI 43867915237 双平台及对应治理均通过。Release Please 更新正式版 PR #70，head `28b71de810d51da3cf435b324935554a47e201b4`，manifest 与 version.txt 为 1.7.0，CHANGELOG 含既有统一消息及 beta.8 推广。机器人自动 PR 检查未启动；按项目既有流程重开同一 PR，触发准确 head 的 PR CI 43870192055 和治理 43870192071，等待结果。正式标签及资产尚未生成。
+
+正式版 Release Please PR #70 的准确 head `28b71de810d51da3cf435b324935554a47e201b4` 经 PR 事件 CI 43870192055（macOS、Windows）和治理 43870192071 全部通过；已 squash 合并为 main 提交 `34fb313b9c948f482f1d8dc66304b0fac7801371`。Release Please 作业 43872427776、该准确提交 CI 43872427718 及治理 43872428125 正在运行；需核验正式 tag 指向该提交，等待双平台 CI 成功后分平台发布。旧机器人 PR 检查未执行作业并在重开后显示失败，保留历史；未绕过合并保护。
+
+v1.7.0 标签确认指向 `34fb313b9c948f482f1d8dc66304b0fac7801371`；准确提交 CI 43872427718 与治理 43872428125 全部通过，Release Please 创建无资产正式草稿。初次 Windows 工作流请求遇 GitHub 网络 EOF，核实没有作业启动后以标准 API 重试成功，Windows 平台发布作业 43875514523 正在执行；macOS 待其完成后顺序发布。
+
+Windows 正式发布作业 43875514523 通过，v1.7.0 公开正式发行页标记 Windows available、macOS pending；Windows ZIP 官方 SHA-256 `fb6210c2d23549b7573471e118cb0ce7f6f24838315312282fea470da109a78b`。macOS 首次调度因 GitHub EOF 失败，经核实未创建作业后重试成功，发布作业 43876178875 正在运行。两端资产、更新源和 README 最终复核尚未完成。
+
+v1.7.0 正式发布：标签精确指向 `34fb313b9c948f482f1d8dc66304b0fac7801371`；正式标签 CI 43872427718 双平台及治理 43872428125 通过。Windows 发布作业 43875514523、macOS 发布作业 43876178875 均通过，发行页两平台 available、非草稿且非 prerelease。Windows ZIP 发行 API SHA-256 `fb6210c2d23549b7573471e118cb0ce7f6f24838315312282fea470da109a78b`；macOS DMG 为 `6e5220729ec1533831b8485062eaf36a0527cde4c051443f8c0cff4d08769f44`。发布后的更新源工作流 43876929944 成功；本机直连 GitHub Pages 与发行资产时 TLS 断连/超时，尚未核对公网更新 JSON、下载校验单或完整安装包，不能将工作流成功表述为本机公开下载验证。macOS 光标与拖动、Windows 手机推送端到端及正式发布包实装仍未验收；此前 beta.8 准确标签首次 Windows CI 卸载访问被拒绝、复跑通过且原因未确认，保留历史。双语 README 的 1.7.0 下载入口和安装位置说明正在更新。
+
+正式发布后的双语 README 已更新为 1.7.0 发行页和准确平台包名，说明 1.7.0 包含可选内测通道，并将应用内更新要求改为各平台标准安装位置；链接名称与发行 API 的已发布资产一致。该文档变更基于正式标签提交，本机 `./governance check all` 通过；尚待提交并通过 PR 同步到 main。

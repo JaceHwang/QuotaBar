@@ -1,8 +1,10 @@
 import AppKit
+import QuotaCore
 
 @MainActor enum SettingsLinks {
-    static let github = URL(string: "https://github.com/JaceHwang/QuotaBar")!
-    static let feedback = URL(string: "https://github.com/JaceHwang/QuotaBar/issues")!
+    static let github = ProductLinks.repository
+    static let feedback = ProductLinks.issues
+    static let website = ProductLinks.officialWebsite
     static let barkDownload = URL(string: "https://apps.apple.com/app/bark-custom-notifications/id1403753865")!
     static let barkTutorial = URL(string: "https://bark.day.app/#/tutorial")!
 }
@@ -23,7 +25,7 @@ import AppKit
 }
 
 @MainActor final class AboutSettingsView: NSView {
-    init(version: String, updates: NSView?, text: @escaping (String, String, String) -> String) {
+    init(version: String, updates: NSView?, openURL: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) }, text: @escaping (String, String, String) -> String) {
         super.init(frame: .zero)
         let stack = QuotaSettingsStyle.column(14); stack.translatesAutoresizingMaskIntoConstraints = false; addSubview(stack)
         NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo: leadingAnchor), stack.trailingAnchor.constraint(equalTo: trailingAnchor), stack.topAnchor.constraint(equalTo: topAnchor), stack.bottomAnchor.constraint(equalTo: bottomAnchor)])
@@ -42,7 +44,7 @@ import AppKit
         QuotaSettingsStyle.fill(heading, in: links)
         func link(_ title: String, detail: String, symbol: String, url: URL?, id: String) {
             if links.arrangedSubviews.count > 1 { QuotaSettingsStyle.fill(QuotaSettingsStyle.line(), in: links) }
-            let button = SettingsLinkButton(title + (url == nil ? "" : "  ↗"), destination: url); button.identifier = .init(id)
+            let button = SettingsLinkButton(title + (url == nil ? "" : "  ↗"), destination: url, open: openURL); button.identifier = .init(id)
             button.toolTip = url?.absoluteString ?? text("Coming soon", "待上线", "待上線")
             button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil); button.imagePosition = .imageLeading
             // The link owns the full label area; a separate secondary line retains readable URLs.
@@ -50,9 +52,9 @@ import AppKit
             QuotaSettingsStyle.fill(QuotaSettingsStyle.label(detail, size: 11, secondary: true), in: block)
             QuotaSettingsStyle.fill(block, in: links)
         }
-        link("GitHub", detail: "github.com/JaceHwang/QuotaBar", symbol: "chevron.left.forwardslash.chevron.right", url: SettingsLinks.github, id: "about.github")
+        link("GitHub", detail: ProductLinks.repositoryDisplay, symbol: "chevron.left.forwardslash.chevron.right", url: SettingsLinks.github, id: "about.github")
         link(text("Feedback", "问题反馈", "問題回饋"), detail: text("Share an issue or suggestion", "欢迎提出问题或建议", "歡迎提出問題或建議"), symbol: "bubble.left", url: SettingsLinks.feedback, id: "about.feedback")
-        link(text("Official website", "官方网站", "官方網站"), detail: text("Coming soon", "待上线", "待上線"), symbol: "globe", url: nil, id: "about.website")
+        link(text("Official website", "官方网站", "官方網站"), detail: ProductLinks.officialWebsiteDisplay, symbol: "globe", url: SettingsLinks.website, id: "about.website")
         QuotaSettingsStyle.fill(QuotaSettingsStyle.card(links), in: stack)
         QuotaSettingsStyle.fill(QuotaSettingsStyle.label(text("Runs independently · Account and settings stored locally", "独立运行 · 账户与设置保存在本机", "獨立執行 · 帳號與設定儲存在本機"), size: 11, secondary: true), in: stack)
     }

@@ -1,6 +1,15 @@
 name: Publish update feed
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'site/**'
+      - 'docs/images/**'
+      - 'scripts/build-pages-site.py'
+      - 'scripts/test-pages-site.py'
+      - '.github/workflows/update-feed.yml'
   workflow_run:
     workflows: [Publish release platform]
     types: [completed]
@@ -11,7 +20,11 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: vars.QUOTABAR_UPDATE_FEED_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    if: >-
+      vars.QUOTABAR_UPDATE_FEED_ENABLED == 'true' &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'push' ||
+       github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -21,14 +34,15 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ github.event.repository.default_branch }}
-      - name: Test and generate public platform feed
+      - name: Test, generate public platform feed, and assemble static site
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           python3 scripts/test-update-feed.py
+          python3 scripts/test-pages-site.py
           python3 scripts/generate-update-feed.py --output .dist/update-site/updates.json
-          printf '%s\n' 'QuotaBar update feed. See updates.json.' > .dist/update-site/index.html
+          python3 scripts/build-pages-site.py --output .dist/update-site --require-feed
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:

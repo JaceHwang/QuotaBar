@@ -84,6 +84,10 @@ var tests = new (string Name, Action Run)[] {
     }),
     ("renamed repository uses canonical update endpoint and release URL", () => {
         Check(UpdateFeed.Endpoint.AbsoluteUri=="https://jacehwang.github.io/QuotaBar/updates.json","canonical update endpoint");
+        Check(ProductLinks.OfficialWebsite.AbsoluteUri=="https://jacehwang.github.io/QuotaBar/","canonical official website URL");
+        Check(ProductLinks.OfficialWebsiteDisplay=="jacehwang.github.io/QuotaBar","canonical official website display");
+        Check(ProductLinks.Repository.AbsoluteUri=="https://github.com/JaceHwang/QuotaBar","canonical repository URL");
+        Check(ProductLinks.Issues.AbsoluteUri=="https://github.com/JaceHwang/QuotaBar/issues","canonical issues URL");
         var feed="""{"schemaVersion":1,"stable":{"windows-x64":{"version":"1.1.0","minOS":"10.0","releaseNotesURL":"https://github.com/JaceHwang/QuotaBar/releases/tag/v1.1.0"}}}""";
         Check(UpdateFeed.Available(feed,"windows-x64","1.0.1","11.0")?.Version=="1.1.0","canonical release accepted");
         var rejected=false; try { UpdateFeed.Available(feed.Replace("/QuotaBar/","/QuotaBar-evil/"),"windows-x64","1.0.1","11.0"); } catch(FormatException) { rejected=true; }

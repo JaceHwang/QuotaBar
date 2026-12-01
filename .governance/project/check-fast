@@ -13,6 +13,7 @@ bash tests/test-repository-governance.sh
 "$PYTHON_BIN" scripts/validate-standalone-repo.py
 
 "$PYTHON_BIN" scripts/test-update-feed.py
+"$PYTHON_BIN" scripts/test-pages-site.py
 "$PYTHON_BIN" scripts/test-release-tag-routing.py
 "$PYTHON_BIN" scripts/test-development-sync.py
 "$PYTHON_BIN" scripts/test-release-ci.py

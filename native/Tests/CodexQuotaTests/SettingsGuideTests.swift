@@ -175,7 +175,7 @@ import QuotaCore
             }
         }
     }
-    func testAboutIsLastAndUnavailableWebsiteCannotOpen() throws {
+    func testAboutIsLastAndWebsiteLinkOpensOfficialSite() throws {
         let coordinator = StandaloneCoordinator(defaults: UserDefaults(suiteName: "Guide.\(UUID())")!, root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         let window = coordinator.makeSettingsWindow(); defer { window.close() }
         let shell = try XCTUnwrap(window.contentView as? QuotaSettingsShellView)
@@ -184,9 +184,22 @@ import QuotaCore
         XCTAssertTrue(["About app", "关于应用", "關於應用程式"].contains(navigation.last!.title))
         shell.selectPage(4)
         let website = try XCTUnwrap(tree(shell).compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == "about.website" })
-        XCTAssertFalse(website.isEnabled); XCTAssertNotNil(website.toolTip)
+        XCTAssertTrue(website.isEnabled)
+        XCTAssertEqual(website.toolTip, ProductLinks.officialWebsite.absoluteString)
+        XCTAssertTrue(tree(shell).compactMap { $0 as? NSTextField }.contains { $0.stringValue == ProductLinks.officialWebsiteDisplay })
         XCTAssertNotNil(tree(shell).compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == "about.github" && $0.isEnabled })
         shell.selectPage(3)
         XCTAssertTrue(tree(shell).contains { $0 is BarkSettingsView })
+
+        for (index, expectedTitle) in [(0, "Official website  ↗"), (1, "官方网站  ↗"), (2, "官方網站  ↗")] {
+            var opened: [URL] = []
+            let about = AboutSettingsView(version: "1.7.0", updates: nil, openURL: { opened.append($0) }, text: { en, zh, tw in [en, zh, tw][index] })
+            let linkButton = try XCTUnwrap(tree(about).compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue == "about.website" })
+            XCTAssertTrue(linkButton.isEnabled)
+            XCTAssertEqual(linkButton.title, expectedTitle)
+            XCTAssertEqual(linkButton.toolTip, "https://jacehwang.github.io/QuotaBar/")
+            linkButton.performClick(nil)
+            XCTAssertEqual(opened, [ProductLinks.officialWebsite])
+        }
     }
 }
