@@ -3,6 +3,8 @@
 //! Supports rounded rectangles, borders, circles, triangles, progress bars, mood battery icons,
 //! and ClearType GDI text composited cleanly into the alpha channel.
 
+#![allow(clippy::many_single_char_names)]
+
 use std::ffi::c_void;
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};

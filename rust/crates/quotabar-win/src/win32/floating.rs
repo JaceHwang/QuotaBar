@@ -12,6 +12,7 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, DeleteObject,
 };
+use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
 };
@@ -19,8 +20,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, HWND_TOPMOST,
     IDC_HAND, LoadCursorW, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
     SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_DPICHANGED,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSELEAVE, WM_MOUSEMOVE, WM_RBUTTONUP, WNDCLASSEXW,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WNDCLASSEXW, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 use crate::view_model::{AppCommand, FloatingRenderState, RgbColor};
@@ -230,6 +231,7 @@ impl Drop for FloatingWindow {
     }
 }
 
+#[allow(clippy::too_many_lines)]
 fn paint_floating_surface(
     surface: &mut LayeredSurface,
     state: &FloatingRenderState,
@@ -243,12 +245,12 @@ fn paint_floating_surface(
         px
     };
 
-    let bg_color = if state.dark {
+    let surface_bg = if state.dark {
         RgbColor::new(22, 24, 30)
     } else {
         RgbColor::new(255, 255, 255)
     };
-    let fg_color = if state.dark {
+    let text_color = if state.dark {
         RgbColor::new(244, 246, 252)
     } else {
         RgbColor::new(20, 24, 36)
@@ -262,7 +264,7 @@ fn paint_floating_surface(
     // Keep at least alpha=2 so layered hit-testing still receives pointer hover/clicks at 100% transparency.
     let fill_alpha = state.background_alpha.max(2);
     let radius = s(10.0);
-    surface.fill_round_rect(0, 0, w, h, radius, bg_color, fill_alpha);
+    surface.fill_round_rect(0, 0, w, h, radius, surface_bg, fill_alpha);
     if state.background_alpha >= 16 {
         surface.stroke_round_rect(
             0,
@@ -313,7 +315,7 @@ fn paint_floating_surface(
             text_w,
             h,
             font_regular,
-            fg_color,
+            text_color,
             DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
         );
     } else {
@@ -330,7 +332,7 @@ fn paint_floating_surface(
                 label_w,
                 row_h,
                 font_regular,
-                fg_color,
+                text_color,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
             surface.draw_text(
@@ -352,7 +354,7 @@ fn paint_floating_surface(
                 reset_w,
                 row_h,
                 font_regular,
-                fg_color,
+                text_color,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
             );
         }
@@ -367,7 +369,7 @@ fn paint_floating_surface(
             close_rect.2,
             close_rect.3,
             close_font,
-            fg_color,
+            text_color,
             DT_CENTER | DT_VCENTER | DT_SINGLELINE,
         );
         // SAFETY: Deleting temporary GDI font created above.
@@ -382,6 +384,7 @@ fn paint_floating_surface(
     close_rect
 }
 
+#[allow(clippy::too_many_lines)]
 unsafe extern "system" fn floating_wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -457,7 +460,9 @@ unsafe extern "system" fn floating_wnd_proc(
             0
         }
         WM_LBUTTONDOWN => {
+            #[allow(clippy::cast_possible_truncation)]
             let lx = i32::from((lparam & 0xFFFF) as i16);
+            #[allow(clippy::cast_possible_truncation)]
             let ly = i32::from(((lparam >> 16) & 0xFFFF) as i16);
             let (cx, cy, cw, ch) = state.close_rect_px;
             if lx >= cx && lx <= cx + cw && ly >= cy && ly <= cy + ch {

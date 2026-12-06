@@ -300,7 +300,7 @@ fn paint_bubble_surface(
     );
 
     // Category tag pill.
-    let (tag_bg, tag_fg) = if bubble.amber_accent {
+    let (pill_bg, pill_text) = if bubble.amber_accent {
         if bubble.dark {
             (RgbColor::new(88, 65, 45), RgbColor::new(255, 214, 161))
         } else {
@@ -314,7 +314,7 @@ fn paint_bubble_surface(
 
     let inner_x = card_x + s(18.0);
     let inner_w = (card_w - s(36.0)).max(120);
-    surface.fill_round_rect(inner_x, s(12.0), s(96.0), s(20.0), s(10.0), tag_bg, 255);
+    surface.fill_round_rect(inner_x, s(12.0), s(96.0), s(20.0), s(10.0), pill_bg, 255);
 
     let font_tag = create_ui_font(s(10.0), false, true);
     let font_title = create_ui_font(s(15.0), true, false);
@@ -328,7 +328,7 @@ fn paint_bubble_surface(
         s(96.0),
         s(20.0),
         font_tag,
-        tag_fg,
+        pill_text,
         DT_CENTER | DT_VCENTER | DT_SINGLELINE,
     );
     surface.draw_text(

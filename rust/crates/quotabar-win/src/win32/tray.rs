@@ -2,7 +2,7 @@
 //! trilingual context popup menu.
 
 use std::mem::{size_of, zeroed};
-use std::ptr::{null, null_mut};
+use std::ptr::null;
 
 use quotabar_model::product_links;
 use windows_sys::Win32::Foundation::HWND;
@@ -16,7 +16,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     TrackPopupMenuEx, WM_NULL,
 };
 
-use crate::view_model::{AppCommand, MenuLabels, SettingsPage, TrayRenderState};
+use crate::view_model::{AppCommand, MenuLabels, TrayRenderState};
 use crate::win32::platform::{
     copy_to_wide_buf, cursor_pos, load_app_icon, to_wide, work_area_for_point,
 };

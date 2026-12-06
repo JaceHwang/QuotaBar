@@ -623,13 +623,13 @@ fn create_child(
     font: HFONT,
 ) -> HWND {
     let cls = to_wide(class);
-    let txt = to_wide(text);
+    let wide_text = to_wide(text);
     // SAFETY: Creating a child Win32 control inside `parent`.
     let hwnd = unsafe {
         CreateWindowExW(
             ex_style,
             cls.as_ptr(),
-            txt.as_ptr(),
+            wide_text.as_ptr(),
             style,
             0,
             0,
