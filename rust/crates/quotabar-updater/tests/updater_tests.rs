@@ -1265,3 +1265,217 @@ fn update_transaction_beta_revoked_and_receipt_failure() -> TestResult {
     assert_eq!(verify_package_dir(&locations.target)?.version, "1.9.0");
     Ok(())
 }
+
+#[allow(clippy::too_many_lines)]
+fn build_synthetic_native_pe_with_version(
+    product_name: &str,
+    major: u16,
+    minor: u16,
+    build: u16,
+) -> Vec<u8> {
+    fn pad4(buf: &mut Vec<u8>) {
+        while !buf.len().is_multiple_of(4) {
+            buf.push(0);
+        }
+    }
+    fn node(w_type: u16, key: &str, value: &[u8], val_len: u16, children: &[Vec<u8>]) -> Vec<u8> {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&0_u16.to_le_bytes());
+        buf.extend_from_slice(&val_len.to_le_bytes());
+        buf.extend_from_slice(&w_type.to_le_bytes());
+        for u in key.encode_utf16() {
+            buf.extend_from_slice(&u.to_le_bytes());
+        }
+        buf.extend_from_slice(&0_u16.to_le_bytes());
+        pad4(&mut buf);
+        buf.extend_from_slice(value);
+        for c in children {
+            pad4(&mut buf);
+            buf.extend_from_slice(c);
+        }
+        let len = u16::try_from(buf.len()).unwrap_or(u16::MAX).to_le_bytes();
+        buf[0] = len[0];
+        buf[1] = len[1];
+        buf
+    }
+
+    let version_high = (u32::from(major) << 16) | u32::from(minor);
+    let version_low = u32::from(build) << 16;
+    let mut fixed = Vec::with_capacity(52);
+    for w in [
+        0xFEEF_04BD_u32,
+        0x0001_0000,
+        version_high,
+        version_low,
+        version_high,
+        version_low,
+        0x3F,
+        0,
+        0x0004_0004,
+        1,
+        0,
+        0,
+        0,
+    ] {
+        fixed.extend_from_slice(&w.to_le_bytes());
+    }
+    let mut pn_val = Vec::new();
+    let mut pn_units = 0_u16;
+    for u in product_name.encode_utf16() {
+        pn_val.extend_from_slice(&u.to_le_bytes());
+        pn_units += 1;
+    }
+    pn_val.extend_from_slice(&0_u16.to_le_bytes());
+    pn_units += 1;
+    let pn_entry = node(1, "ProductName", &pn_val, pn_units, &[]);
+    let st = node(1, "040904b0", &[], 0, &[pn_entry]);
+    let sfi = node(1, "StringFileInfo", &[], 0, &[st]);
+    let vs = node(0, "VS_VERSION_INFO", &fixed, 52, &[sfi]);
+
+    // Build 3-level IMAGE_RESOURCE_DIRECTORY + data entry + VS_VERSION_INFO payload inside `.rsrc` at RVA 0x2000.
+    let rsrc_rva = 0x2000_u32;
+    let mut rsrc = Vec::new();
+    // Level 1 dir (0x00..0x18): 1 ID entry -> RT_VERSION (16), subdir at 0x18
+    rsrc.extend_from_slice(&[0_u8; 12]);
+    rsrc.extend_from_slice(&0_u16.to_le_bytes());
+    rsrc.extend_from_slice(&1_u16.to_le_bytes());
+    rsrc.extend_from_slice(&16_u32.to_le_bytes());
+    rsrc.extend_from_slice(&(0x8000_0000_u32 | 0x18).to_le_bytes());
+    // Level 2 dir (0x18..0x30): 1 ID entry -> ID 1, subdir at 0x30
+    rsrc.extend_from_slice(&[0_u8; 12]);
+    rsrc.extend_from_slice(&0_u16.to_le_bytes());
+    rsrc.extend_from_slice(&1_u16.to_le_bytes());
+    rsrc.extend_from_slice(&1_u32.to_le_bytes());
+    rsrc.extend_from_slice(&(0x8000_0000_u32 | 0x30).to_le_bytes());
+    // Level 3 dir (0x30..0x48): 1 ID entry -> lang 0x0409, leaf at 0x48
+    rsrc.extend_from_slice(&[0_u8; 12]);
+    rsrc.extend_from_slice(&0_u16.to_le_bytes());
+    rsrc.extend_from_slice(&1_u16.to_le_bytes());
+    rsrc.extend_from_slice(&0x0409_u32.to_le_bytes());
+    rsrc.extend_from_slice(&0x48_u32.to_le_bytes());
+    // Leaf IMAGE_RESOURCE_DATA_ENTRY (0x48..0x58): points to payload at rsrc + 0x58
+    rsrc.extend_from_slice(&(rsrc_rva + 0x58).to_le_bytes());
+    rsrc.extend_from_slice(&u32::try_from(vs.len()).unwrap_or(0).to_le_bytes());
+    rsrc.extend_from_slice(&0_u32.to_le_bytes());
+    rsrc.extend_from_slice(&0_u32.to_le_bytes());
+    rsrc.extend_from_slice(&vs);
+
+    let rsrc_raw_offset = 0x200_u32;
+    let rsrc_size = u32::try_from(rsrc.len()).unwrap_or(0);
+    let mut pe = vec![0_u8; 0x200];
+    pe[0..2].copy_from_slice(b"MZ");
+    pe[0x3C..0x40].copy_from_slice(&0x80_u32.to_le_bytes());
+    let pe_off = 0x80_usize;
+    pe[pe_off..pe_off + 4].copy_from_slice(b"PE\0\0");
+    // COFF header (20 bytes)
+    let coff = pe_off + 4;
+    pe[coff..coff + 2].copy_from_slice(&0x8664_u16.to_le_bytes()); // AMD64
+    pe[coff + 2..coff + 4].copy_from_slice(&1_u16.to_le_bytes()); // 1 section
+    pe[coff + 16..coff + 18].copy_from_slice(&240_u16.to_le_bytes()); // OptionalHeader64 size
+    // OptionalHeader64 (240 bytes)
+    let opt = coff + 20;
+    pe[opt..opt + 2].copy_from_slice(&0x020B_u16.to_le_bytes()); // PE32+
+    pe[opt + 108..opt + 112].copy_from_slice(&16_u32.to_le_bytes()); // 16 data dirs
+    // Data directory index 2 = IMAGE_DIRECTORY_ENTRY_RESOURCE
+    let dir2 = opt + 112 + 2 * 8;
+    pe[dir2..dir2 + 4].copy_from_slice(&rsrc_rva.to_le_bytes());
+    pe[dir2 + 4..dir2 + 8].copy_from_slice(&rsrc_size.to_le_bytes());
+    // Section header (40 bytes)
+    let sec = opt + 240;
+    pe[sec..sec + 5].copy_from_slice(b".rsrc");
+    pe[sec + 8..sec + 12].copy_from_slice(&rsrc_size.to_le_bytes());
+    pe[sec + 12..sec + 16].copy_from_slice(&rsrc_rva.to_le_bytes());
+    pe[sec + 16..sec + 20].copy_from_slice(&rsrc_size.to_le_bytes());
+    pe[sec + 20..sec + 24].copy_from_slice(&rsrc_raw_offset.to_le_bytes());
+    pe.extend_from_slice(&rsrc);
+    pe
+}
+
+#[test]
+fn native_pe_version_identity_verification_without_dotnet_dll() -> TestResult {
+    let valid_exe = build_synthetic_native_pe_with_version("QuotaBar", 2, 1, 0);
+    let parsed = quotabar_updater::pe_identity::parse_native_pe_version_identity(&valid_exe)?;
+    assert_eq!(parsed.product_name, "QuotaBar");
+    assert_eq!(parsed.numeric_version(), "2.1.0");
+
+    let tmp = TempDir::new("quotabar-native-pe-staging")?;
+    let root = tmp.path();
+    let version = "2.1.0-beta.1";
+    let input = root.join("native-input");
+    fs::create_dir_all(input.join("runtime"))?;
+    fs::create_dir_all(input.join("setup"))?;
+    fs::write(input.join("QuotaBar.exe"), &valid_exe)?;
+    fs::write(input.join("runtime").join("codex.exe"), b"MZ-runtime")?;
+    fs::write(input.join("setup").join("QuotaBar.Setup.exe"), &valid_exe)?;
+    fs::write(
+        input.join("PRODUCT-VERSION.json"),
+        serde_json::to_vec(&json!({"version": version, "numericVersion": "2.1.0"}))?,
+    )?;
+    let proof_bytes = serde_json::to_vec(&json!({
+        "updateProtocol": 1,
+        "kind": "release",
+        "workingTreeDirty": false,
+        "version": version,
+        "releaseTag": format!("v{version}"),
+        "sourceCommit": "b".repeat(40)
+    }))?;
+    let proof_path = root.join("proof.json");
+    fs::write(&proof_path, &proof_bytes)?;
+    fs::write(input.join("PROVENANCE.json"), &proof_bytes)?;
+    write_manifest(&input, version)?;
+
+    let archive_path = root.join("native.zip");
+    zip_directory_as_quotabar(&input, &archive_path)?;
+    let download = DownloadedUpdate {
+        release: TrustedUpdateRelease {
+            version: version.to_owned(),
+            platform: "windows-x64".to_owned(),
+            source_commit: "b".repeat(40),
+            package: UpdateAsset {
+                name: "native.zip".to_owned(),
+                url: format!(
+                    "https://github.com/JaceHwang/QuotaBar/releases/download/v{version}/native.zip"
+                ),
+                size: fs::metadata(&archive_path)?.len(),
+                sha256: sha256_file(&archive_path)?,
+            },
+            provenance: UpdateAsset {
+                name: "proof.json".to_owned(),
+                url: format!(
+                    "https://github.com/JaceHwang/QuotaBar/releases/download/v{version}/proof.json"
+                ),
+                size: u64::try_from(proof_bytes.len())?,
+                sha256: sha256_bytes(&proof_bytes),
+            },
+        },
+        directory: root.to_path_buf(),
+        archive: archive_path,
+        provenance: proof_path,
+    };
+
+    // Native Rust package without QuotaBar.dll passes full verification!
+    let verified = verify_package(&download, &root.join("out-ok"), |_| {
+        Ok(10 * 1024 * 1024 * 1024)
+    })?;
+    assert_eq!(verify_package_dir(&verified)?.version, version);
+
+    // Wrong ProductName must be rejected.
+    let bad_name_exe = build_synthetic_native_pe_with_version("OtherApp", 2, 1, 0);
+    fs::write(input.join("QuotaBar.exe"), &bad_name_exe)?;
+    write_manifest(&input, version)?;
+    let bad_zip = root.join("native-bad.zip");
+    zip_directory_as_quotabar(&input, &bad_zip)?;
+    let mut bad_dl = download;
+    bad_dl.archive = bad_zip.clone();
+    bad_dl.release.package.size = fs::metadata(&bad_zip)?.len();
+    bad_dl.release.package.sha256 = sha256_file(&bad_zip)?;
+    assert!(
+        verify_package(&bad_dl, &root.join("out-bad"), |_| Ok(10
+            * 1024
+            * 1024
+            * 1024))
+        .is_err()
+    );
+
+    Ok(())
+}

@@ -103,13 +103,13 @@ macOS 需要 Xcode 和固定的官方 `codex-cli 0.144.1` 二进制：
 CUS_RUNTIME_BINARY=/path/to/codex bash scripts/build-macos-standalone.sh
 ```
 
-Windows 需要 .NET 10 SDK 和 Python：
+Windows 需要 Rust（`rust/rust-toolchain.toml`）和 Python：
 
 ```sh
-dotnet run --project windows/QuotaBar.Core.Tests
+./.governance/project/check-rust
 python scripts/build-windows-standalone.py
 ```
 
-原生源码和测试分别位于 `native/`、`windows/`，工具位于 `scripts/`。产品版本由 Release Please 管理，已发布资产不可覆盖。开发前读取路线图并恢复项目看板；不要提交凭据、运行时二进制或私人设备截图。
+原生源码和测试分别位于 `rust/`、`native/`，工具位于 `scripts/`。产品版本由 Release Please 管理，已发布资产不可覆盖。开发前读取路线图并恢复项目看板；不要提交凭据、运行时二进制或私人设备截图。
 
 [架构](docs/ARCHITECTURE.md) · [文档索引](docs/README.md) · [故障排查](docs/TROUBLESHOOTING.md) · [仓库治理](docs/GOVERNANCE.md)

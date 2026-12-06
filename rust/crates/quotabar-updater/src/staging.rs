@@ -10,7 +10,7 @@ use zip::ZipArchive;
 
 use crate::error::{UpdaterError, UpdaterResult};
 use crate::package::{ensure_inside, reject_links, to_absolute_path, verify_package_dir};
-use crate::pe_identity::read_managed_assembly_identity;
+use crate::pe_identity::{read_managed_assembly_identity, read_native_pe_version_identity};
 use crate::trusted::{TrustedUpdateRelease, verify_file_asset};
 use crate::version::ProductVersion;
 
@@ -375,12 +375,20 @@ where
         if id_ver != download.release.version || id_num != version.numeric_version() {
             return Err(UpdaterError::io("Product identity mismatch"));
         }
-        if !manifest.files.contains_key("QuotaBar.dll") {
-            return Err(UpdaterError::io("Managed application identity is missing"));
-        }
-        let assembly = read_managed_assembly_identity(&package.join("QuotaBar.dll"))?;
-        if assembly.name != "QuotaBar" || assembly.numeric_version() != version.numeric_version() {
-            return Err(UpdaterError::io("Managed application version mismatch"));
+        if manifest.files.contains_key("QuotaBar.dll") {
+            let assembly = read_managed_assembly_identity(&package.join("QuotaBar.dll"))?;
+            if assembly.name != "QuotaBar"
+                || assembly.numeric_version() != version.numeric_version()
+            {
+                return Err(UpdaterError::io("Managed application version mismatch"));
+            }
+        } else {
+            let native = read_native_pe_version_identity(&package.join("QuotaBar.exe"))?;
+            if native.product_name != "QuotaBar"
+                || native.numeric_version() != version.numeric_version()
+            {
+                return Err(UpdaterError::io("Native application version mismatch"));
+            }
         }
     }
 

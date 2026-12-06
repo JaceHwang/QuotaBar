@@ -204,6 +204,34 @@ impl<B: FileCommitBackend> MessageCenterStore<B> {
         self.persist(&next, false)
     }
 
+    /// Permanently deletes a single message record by `key`, persisting atomically.
+    pub fn delete(&mut self, key: &MessageCenterKey) -> bool {
+        if self.load_blocked {
+            return false;
+        }
+        let mut next = MessageCenterRules::combine(&self.durable, &self.pending);
+        if next.remove(key).is_none() {
+            return false;
+        }
+        self.persist(&next, false)
+    }
+
+    /// Permanently removes all read message records, persisting atomically.
+    ///
+    /// Returns `true` if storage succeeded (including when no read messages existed).
+    pub fn clear_read(&mut self) -> bool {
+        if self.load_blocked {
+            return false;
+        }
+        let mut next = MessageCenterRules::combine(&self.durable, &self.pending);
+        let before = next.len();
+        next.retain(|_, row| row.read_at_milliseconds.is_none());
+        if next.len() == before {
+            return true;
+        }
+        self.persist(&next, false)
+    }
+
     fn stage(&mut self, next: &BTreeMap<MessageCenterKey, MessageCenterRecord>) {
         self.pending = next
             .iter()

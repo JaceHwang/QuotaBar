@@ -103,13 +103,13 @@ macOS requires Xcode and the pinned official `codex-cli 0.144.1` binary:
 CUS_RUNTIME_BINARY=/path/to/codex bash scripts/build-macos-standalone.sh
 ```
 
-Windows requires .NET 10 SDK and Python:
+Windows requires Rust (`rust/rust-toolchain.toml`) and Python:
 
 ```sh
-dotnet run --project windows/QuotaBar.Core.Tests
+./.governance/project/check-rust
 python scripts/build-windows-standalone.py
 ```
 
-Native source/tests live in `native/` and `windows/`; tools live in `scripts/`. Release Please owns product versions; published assets are immutable. Read the roadmap and resume the project board before development. Never commit credentials, runtime binaries or private device screenshots.
+Native source/tests live in `rust/` and `native/`; tools live in `scripts/`. Release Please owns product versions; published assets are immutable. Read the roadmap and resume the project board before development. Never commit credentials, runtime binaries or private device screenshots.
 
 [Architecture](docs/ARCHITECTURE.md) · [Documentation](docs/README.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Governance](docs/GOVERNANCE.md)

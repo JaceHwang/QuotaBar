@@ -140,22 +140,15 @@ class DevelopmentSyncTests(unittest.TestCase):
         return subprocess.run([BASH, str(project / "check-local")], cwd=self.root,
                               env=env, text=True, capture_output=True)
 
-    def test_windows_device_runs_core_builds_and_native_ui(self):
+    def test_windows_device_runs_rust_workspace_verification(self):
         result = self.run_device_adapter("MINGW64_NT-10.0")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.calls(), [
-            "rust",
-            "run --project windows/QuotaBar.Core.Tests --configuration Release",
-            "run --project windows/QuotaBar.Windows.Tests/Portable/Tactile/TactilePortable.Tests.csproj --configuration Release",
-            "build windows/QuotaBar.Windows --configuration Release",
-            "build windows/QuotaBar.Setup --configuration Release",
-            "run --project windows/QuotaBar.Windows.Tests --configuration Release",
-        ])
+        self.assertEqual(self.calls(), ["rust"])
 
-    def test_windows_device_records_failure_and_attempts_remaining_checks(self):
-        result = self.run_device_adapter("MINGW64_NT-10.0", status="9")
+    def test_windows_device_propagates_rust_failure(self):
+        result = self.run_device_adapter("MINGW64_NT-10.0", rust_status="9")
         self.assertEqual(result.returncode, 9, result.stderr)
-        self.assertEqual(len(self.calls()), 6)
+        self.assertEqual(self.calls(), ["rust"])
 
     def test_macos_device_keeps_existing_complete_verification(self):
         result = self.run_device_adapter("Darwin")
@@ -179,14 +172,13 @@ class DevelopmentSyncTests(unittest.TestCase):
             'xcrun() { echo swift >> "$SYNC_TRACE"; return 8; }\n'
             'python3() { echo python >> "$SYNC_TRACE"; }\n'
             'bash() { echo signing >> "$SYNC_TRACE"; }\n'
-            'dotnet() { echo dotnet >> "$SYNC_TRACE"; }\n'
         )
         env = os.environ.copy()
         env.update(BASH_ENV=str(mock).replace("\\", "/"), SYNC_TRACE=str(self.trace))
         result = subprocess.run([BASH, str(project / "check-full")], cwd=self.root,
                                 env=env, text=True, capture_output=True)
         self.assertEqual(result.returncode, 8, result.stderr)
-        self.assertEqual(self.calls(), ["rust", "swift", "python", "python", "signing"] + ["dotnet"] * 5)
+        self.assertEqual(self.calls(), ["rust", "swift", "python", "python", "signing"])
 
     def test_rust_adapter_attempts_remaining_checks_and_propagates_failure(self):
         project = self.root / ".governance/project"
