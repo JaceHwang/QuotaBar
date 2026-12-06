@@ -29,26 +29,35 @@
 - 彻底移除 `windows/` C#/.NET 解决方案与全部 8 个 `.csproj` 工程（`QuotaBar.Core`、`QuotaBar.Windows`、`QuotaBar.Setup`、`QuotaBar.Core.Tests`、`QuotaBar.Windows.Tests`、`BarkPortable.Tests`、`TactilePortable.Tests`、`QuotaBar.IdentityFixture`/`Mismatch`），静态图标与通知角色素材迁移至 `rust/crates/quotabar-win/assets/`。
 - 更新 `scripts/build-windows-standalone.py`（仅调用 `cargo build --locked --release --bin QuotaBar --bin quotabar-setup`，打包原生 `QuotaBar.exe` + `setup/QuotaBar.Setup.exe` + `assets/` + `runtime/codex.exe`）、`scripts/verify-windows-standalone.py`（强制断言包内零 `.dll` 文件）、`scripts/test-windows-standalone-startup.py`（增加冷启动耗时与进程工作集内存实测输出）、`scripts/validate-standalone-repo.py`（断言 `windows/` 已彻底下线）、`.governance/project/check-full` / `check-local`、`scripts/test-development-sync.py`、以及 `.github/workflows/{ci,governance,publish-platform}.yml`（全面移除 `actions/setup-dotnet` 与 `.NET` 测试步骤）。
 
-#### 3. Windows 体积与启动指标对比（待 Windows CI 实测回填）
+#### 3. Windows 体积与启动/内存实测对比（GitHub Windows CI 实测，来源提交 `5d101f2`，CI 运行 `47645371191` / 作业 `146068970433`）
 
-| 指标 | 基线（`v1.7.0` .NET 10） | Phase 1（仅 Setup Rust 化） | Phase 4（全原生 Rust/Win32） | 变化说明 |
+| 指标 | 基线（`v1.7.0` .NET 10） | Phase 1（仅 Setup Rust 化） | Phase 4（全原生 Rust/Win32 实测） | 变化说明 |
 | --- | --- | --- | --- | --- |
-| Windows 主程序（`QuotaBar.exe`） | 自包含 `.NET 10`/WPF（含大量运行时 `.dll`） | 自包含 `.NET 10`/WPF | 待 Windows CI 实测回填 | 彻底消除 `.NET 10` 运行时与全部 `.dll` |
-| Windows 安装更新助手（`setup/QuotaBar.Setup.exe`） | 自包含 `.NET 10` 第二份运行时 | `547,328 B`（`0.52 MiB`） | 待 Windows CI 实测回填 | 嵌入 `VS_VERSION_INFO` + 图标资源 |
-| 内置 `runtime/codex.exe`（`0.144.1`） | 官方 x64 PE | 官方 x64 PE | 待 Windows CI 实测回填 | 固定官方运行时占比 |
-| Windows 独立压缩包（`.zip`） | `247,461,004 B`（`236.00 MiB`） | `211,666,320 B`（`201.86 MiB`） | 待 Windows CI 实测回填 | 零 `.NET` 依赖 |
-| Windows CI 启动与内存观测 | — | — | 待 Windows CI 实测回填 | `test-windows-standalone-startup.py` 实测 |
+| Windows 主程序（`QuotaBar.exe`） | 自包含 `.NET 10`/WPF（含大量运行时 `.dll`） | 自包含 `.NET 10`/WPF | **`1,673,728 B`（`1.60 MiB`）** | 彻底消除 `.NET 10` 运行时与全部 `.dll`（包内零 `.dll`） |
+| Windows 安装更新助手（`setup/QuotaBar.Setup.exe`） | 自包含 `.NET 10` 第二份运行时 | `547,328 B`（`0.52 MiB`） | **`648,704 B`（`0.62 MiB`）** | 嵌入 `VS_VERSION_INFO`、清单与 `QuotaBar.ico` |
+| 内置 `runtime/codex.exe`（`0.144.1`） | 官方 x64 PE | 官方 x64 PE | **`341,200,688 B`（`325.39 MiB` 未压缩）** | 占总未压缩载荷 >99.3%（`QuotaBar.exe` + `Setup.exe` 仅 `2.22 MiB`） |
+| Windows 独立压缩包（`.zip`） | `247,461,004 B`（`236.00 MiB`） | `211,666,320 B`（`201.86 MiB`） | **`138,393,945 B`（`131.98 MiB`）** | 较 `v1.7.0` 削减 **`-104.02 MiB`（`-44.1%`）**；较 Phase 1 削减 **`-69.88 MiB`（`-34.6%`）** |
+| Windows CI 隔离冷启动耗时（至 `phase=NeedsLogin`） | — | — | **`3.812 s`**（含官方 `codex.exe` 握手） | `test-windows-standalone-startup.py` 实测 |
+| Windows CI 进程内存：`QuotaBar.exe` | — | — | **Private `3.68 MiB`**（`3,858,432 B`）/ WorkingSet `23.96 MiB`（`25,124,864 B`） | 纯原生 Win32 + DIB，零 CLR/WPF 托管堆 |
+| Windows CI 进程内存：`codex.exe` 子进程 | — | — | Private `13.08 MiB`（`13,713,408 B`）/ WorkingSet `32.63 MiB`（`34,217,984 B`） | 受 Windows Job Object 进程树托管，退出零残留 |
 
 #### 4. 验证状态、未运行项与发布准备清单
 
 - **已完成（本机 macOS）**：
   - `./governance doctor`（`hooks=active`）；
-  - `./governance check all` 全绿通过（含 `check-fast`、`check-rust` **87 项** Rust 测试零告警全通含 `quotabar-win` 6 项端到端/脏区/万级消息测试与 `quotabar-updater` 新增原生 PE `RT_VERSION` 校验测试、macOS **415 项** Swift 测试、安装/清理/签名测试）；
-  - 因彻底清理 `.NET` 依赖，本机 macOS 现已可直接运行完整 `./governance check local` / `./governance check sync`。
-- **待完成（本轮推进）**：推送分支 `codex/feat/rust-win-ui-phase4`、开启 PR 并盯至 GitHub macOS & Windows 双端 CI + Governance 全部绿灯，随后将 Windows CI 实测体积与启动/内存数据回填至上表。
+  - `./governance check all` 全绿通过（含 `check-fast`、`check-rust` **87 项** Rust 测试零告警全通含 `quotabar-win` 6 项端到端/脏区/万级消息测试与 `quotabar-updater` 原生 PE `RT_VERSION` 校验测试、macOS **415 项** Swift 测试、安装/清理/签名测试）；
+  - 因彻底清理 `.NET` 依赖，本机 macOS 现已可直接运行完整 `./governance check local` / `./governance check sync`（标准 `git push`，无需草稿绕过）。
+- **已完成（GitHub 双端 CI，来源提交 `5d101f2`）**：
+  - **Windows 作业（`windows-latest`，CI 运行 `47645371191` / 作业 `146068970433`）全绿**：
+    - `check-fast` 与 `check-rust`（`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 共 **88 项** Rust 测试零告警全通，含 `quotabar-win` 7 项含 Windows 边界测试）；
+    - `build-windows-standalone.py`（纯 Cargo 编译 `QuotaBar.exe` `1.60 MiB` + `quotabar-setup.exe` `0.62 MiB`，打包 `131.98 MiB` 独立 ZIP）与 `verify-windows-standalone.py`（断言零 `.dll` 文件、PE x64、runtime 摘要、来源与校验和全通）；
+    - `test-windows-standalone-startup.py`（`3.812 s` 达成 `phase=NeedsLogin`，`QuotaBar.exe` Private `3.68 MiB` / WorkingSet `23.96 MiB`，`--quit` 优雅退出且 `codex.exe` 子进程零残留）；
+    - `test-windows-standalone-install.py`（真实安装、COM 开始菜单快捷方式、升级、回退、卸载、用户数据保留全通）；
+    - `test-windows-in-app-update.py` 全部 **9 种**应用内更新 E2E 模式（`receipt-failure`、`cancel`、`happy`、`rollback`、`corrupt`、`expired`、`beta-happy`、`beta-denied`、`beta-revoked`）基于新原生 Rust `QuotaBar.exe` 全部绿灯通过。
+  - **macOS 与 Governance 作业**：`macOS build and verification`（`./governance check all` + 15 个原生更新助手场景 + 独立 DMG 打包与启动烟测）与 Governance 策略/工程校验全部通过。
 - **未运行项（不以 CI 结果替代实机验收）**：
   - Windows 11 物理机实机验收（高 DPI / 多屏拖拽与位置持久化、系统托盘菜单与悬浮条交互、真实 OAuth 登录与刷新、Windows Credential Manager Bark 推送实发、覆盖安装既有 1.x 数据迁移与在线升级回退验收）；
-  - macOS 物理机完整 OAuth 实机验收（待 Phase 4 合入后与发布流水线一并执行）。
+  - macOS 物理机完整 OAuth 实机验收（待 Phase 4 PR #100 合入后与 Release Please 发布流水线一并执行）。
 - **看板限制说明**：当前仓库不含 `.project-board/board.md` 且本会话未提供进度看板工具，已直接在本路线图记录状态与证据，未手工生成看板文件。
 
 ### 2026-12-06 方案 A Rust 重构 — Phase 3（Runtime 与 FFI 桥接，macOS AppKit 无感切核）
