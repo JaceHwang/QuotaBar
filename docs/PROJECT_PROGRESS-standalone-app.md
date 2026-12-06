@@ -1,5 +1,38 @@
 # 独立额度应用开发进度
 
+### 2026-12-06 方案 A Rust 重构 — Phase 1（Windows 安装更新助手 Rust 化）
+
+在已合入 `main`（`5c1dd90`）的 Phase 0 骨架之上，完成 Phase 1 核心交付：以跨平台安全 Rust 库 `quotabar-updater` 与独立原生 Windows 二进制 `quotabar-setup.exe` 替代 Windows 独立包中需要重复携带第二份自包含 `.NET 10` 运行时的 `windows/QuotaBar.Setup`，保持 `rust/rust-toolchain.toml` 固定为 Rust `1.100.1`，不修改产品版本或 `version.txt`，不破坏 `QuotaBar.Windows` 与既有双端契约。
+
+#### 1. 架构实现与向后兼容契约
+
+- **最小化核心依赖（零 `tokio`）**：在 `rust/Cargo.toml` 仅引入 `serde`、`serde_json`、`sha2`、`zip`（`default-features = false, features = ["deflate"]`，纯 Rust 解压，无 C 工具链依赖）及仅限 Windows 目标的 `windows-sys`。
+- **`crates/quotabar-updater` 核心库（全库 `unsafe_code = "deny"`）**：
+  - `version` / `trusted`：`ProductVersion`（stable/beta 排序与边界）、RFC 3339 时间戳解析/格式化、`TrustedUpdateRelease::parse`（对齐 `contracts/in-app-updates/release-cases.json` 全部用例）、受信任重定向与文件/来源 SHA-256 校验。
+  - `package` / `pe_identity` / `staging`：`package.json` 逐文件 SHA-256 清单与未列文件/符号链接/重解析点拒绝、纯安全 Rust ECMA-335 PE/CLI `Assembly` 元数据校验（核验 `QuotaBar.dll` 名称与 `Major.Minor.Build`）、安全 ZIP 解压（路径遍历、大小写冲突重复路径、Windows 保留设备名/ADS、中央目录原始 `external_file_attributes` 符号链接与重解析点拦截、可用磁盘空间校验）、`verify_staged` 与受信任归档一致性复核。
+  - `channel` / `legacy`：`update-channel.json` 严格 `schema = 1` 读取、`.recovery-required` / `.backup` 保护与损坏隔离；`~/.codex/config.toml` 既有旧插件 `enabled` 标志原子迁移与恢复。
+  - `file_ops` / `installer` / `transaction`：跨进程排他锁（Windows `share_mode(0)` 对齐 C# `FileShare.None`，Unix `File::try_lock`）、Windows 共享/锁定冲突 `0x80070020`/`0x80070021` 有界重试（20 次 × 250ms）与 `ERROR_INVALID_HANDLE` (`0x80070006`) 日志化复制-校验-删除回退、`TransactionInstaller` 原子安装/升级/回退/卸载/中断恢复、`UpdateInstallJob` / `UpdateHandoffReservation` / `run_update_transaction` 完整应用内更新就绪握手与健康失败自动回退。
+- **独立 `quotabar-setup.exe` 二进制（`crates/quotabar-updater/src/setup_cli/`）**：
+  - 严格对齐原 `windows/QuotaBar.Setup` 全部 CLI 子命令（`install [--candidate folder] [--no-launch]`、`update <job-dir>`、`rollback`、`uninstall`、`recover`）、退出码、活跃目录防护、相对路径继承 CWD 解析、`helper-context.log`、`preparing` 阶段 `failure.json` 落盘、`Local\QuotaBar.Shutdown` 优雅停机、用户数据目录（`CodexUsageSidebar` / `QuotaBar`）零破坏。
+  - 全部 Win32/COM FFI 严格隔离于 `#[cfg(windows)] mod win32`（`RtlGetVersion` + `GetNativeSystemInfo` Windows 11 x64 检查、`SHGetKnownFolderPath`、`GetDiskFreeSpaceExW`、`HKCU` Run/Uninstall 注册表、`IShellLinkW` + `IPersistFile` 开始菜单快捷方式、ToolHelp32 进程树停机），每个 `unsafe` 块严格单一操作并附 `// SAFETY:` 注释；采用 `opt-level = "s"`、`lto = "fat"`、`codegen-units = 1`、`strip = true`、`panic = "abort"` 裁剪策略。
+- **打包、校验与发布流程接入**：
+  - 更新 `scripts/build-windows-standalone.py`：`source_snapshot()` 纳入 `rust/`（排除 `target/`）；使用 `cargo build --locked --release --bin quotabar-setup` 编译并打包至 `QuotaBar/setup/QuotaBar.Setup.exe`（保持与存量 `v1.7.0` 在线升级清单校验、`QuotaBar.Windows` 启动调用、卸载注册表与所有安装/更新 E2E 脚本 100% 兼容），彻底消除 `setup/` 中第二份自包含 `.NET 10` 运行时。
+  - 更新 `scripts/verify-windows-standalone.py`：断言 `setup/` 仅包含单个原生 `setup/QuotaBar.Setup.exe`，防止重复 `.NET` DLL 回流。
+  - 更新 `.github/workflows/publish-platform.yml`：Windows 发布作业补充 Rust 工具链就位步骤；保留既有 `windows/QuotaBar.Setup` 工程以兼容现有 `.governance/project/check-full` / `check-local` 与 `QuotaBar.Windows`（待 Phase 4 统一替换）。
+
+#### 2. 验证状态与体积对比
+
+- **已完成（本机 macOS）**：
+  - `./governance doctor`（`hooks=active`）；
+  - `./.governance/project/check-rust`（`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 共 17 项测试：7 项 crate 单测 + 10 项 `quotabar-updater` 跨平台集成测试覆盖发布夹具、PE 元数据、ZIP 安全、channel/legacy、共享冲突重试、`ERROR_INVALID_HANDLE` 事务恢复及应用内更新全路径 E2E，全部零告警通过）；
+  - `cargo build --locked --workspace --release` 通过；
+  - `./.governance/project/check-fast`（仓库治理、宿主隔离、update-feed 14 项、pages-site 6 项、release-tag-routing 4 项、development-sync 16 项、release-ci 10 项全通）；
+  - macOS Swift 单元测试 192 项全通、`scripts/test-macos-standalone-install.py`（14 项）、`scripts/test-macos-startup-cleanup.py`（3 项）、`tests/test-signing-identity.sh` 与 `scripts/test-macos-in-app-update.py`（15 个场景）全通；
+  - 本机无 `.NET 10 SDK`，`.governance/project/check-full` 中的 `dotnet` 部分与 Windows 原生构建/测试交由 GitHub 双端 CI 执行。
+- **GitHub 双端 CI 实测与体积对比**：待本次 PR 双端 CI 运行完成后补录实测结果、Windows `quotabar-setup.exe` 体积及独立包相对 `v1.7.0`（`236.0 MiB`）的体积变化。
+- **未运行项**：Windows 11 物理设备实机安装/升级/回退验收尚未运行（待后续 Windows 11 实机补充，不以 CI 结果替代实机验收）。
+- **看板限制说明**：当前仓库不含 `.project-board/board.md` 且本会话未提供进度看板工具，已直接在本路线图记录状态与证据，未手工生成看板文件。
+
 ### 2026-12-06 方案 A Rust 重构 — Phase 0（基线测量、Workspace 骨架与治理/CI 接入）
 
 围绕方案 A（Rust 共享核心 + Windows 原生 Rust/Win32 壳 + macOS 保留 Swift/AppKit 薄壳）完成 Phase 0 基础设施落地，基线提交为 `de41c68`（`main`），工作分支为 `codex/refactor/rust-workspace-phase0`。本阶段不修改产品版本、不改动现有 macOS Swift 与 Windows .NET 10 业务逻辑、不改动发布资产。

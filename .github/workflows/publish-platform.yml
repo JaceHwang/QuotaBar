@@ -50,6 +50,14 @@ jobs:
         if: inputs.platform == 'windows-x64'
         with:
           dotnet-version: 10.0.x
+      - name: Setup Rust toolchain
+        if: inputs.platform == 'windows-x64'
+        working-directory: rust
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustup show active-toolchain
+          rustc --version
+          cargo --version
       - name: Build and verify platform assets
         run: |
           set -euo pipefail
