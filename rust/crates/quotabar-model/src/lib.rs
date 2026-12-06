@@ -1,8 +1,50 @@
 //! Platform-independent domain models and backward-compatibility contracts for `QuotaBar`.
 //!
-//! Phase 0 establishes the crate boundary and freezes the storage, bundle, and
-//! credential identifiers required to preserve 100% compatibility with existing
-//! macOS and Windows installations.
+//! This crate is strictly zero-I/O and zero-`unsafe`: it owns pure data structures,
+//! product links and identity constants, trilingual localization (`zh-CN` / `zh-TW` / `en`),
+//! HSB color scales, countdown and detail formatting, interaction state machines,
+//! popover/bubble layout geometry, and JSON payload decoders.
+
+pub mod color;
+pub mod decoder;
+pub mod formatting;
+pub mod interaction;
+pub mod layout;
+pub mod localization;
+pub mod quota;
+pub mod time;
+pub mod version;
+
+pub use color::{QuotaColorComponents, QuotaColorScale, QuotaGradientStop};
+pub use decoder::{AccountIdentityDecoder, RateLimitDecoder, TokenUsageDecoder, TokenUsageWindow};
+pub use formatting::{
+    QuotaCountdownSegment, QuotaCountdownSegmentRole, QuotaCountdownSegmenter, QuotaDetailContent,
+    QuotaDetailFormatter, QuotaDetailRow, QuotaDetailRowValueStyle, QuotaInformationEntry,
+    QuotaResetCountdownFormatter, QuotaTokenUsageDay, QuotaTokenUsagePresentation,
+    QuotaWindowPresentation, RelativeIntervalFormatter, ResetFormatter, ResetIndicatorSummary,
+};
+pub use interaction::{QuotaDetailInteractionState, TrayClickGate};
+pub use layout::{
+    AttachedPanelLayout, NotificationBubbleLayout, Point, QuotaDetailHeaderFrames,
+    QuotaDetailInformationFrames, QuotaDetailLayout, Rect, Size, WorkArea,
+};
+pub use localization::{
+    CodexDisplayLanguage, CodexInterfaceTheme, CodexLanguageResolver, QuotaLocalization,
+};
+pub use quota::{
+    AccountIdentity, AccountIdentityDecodingError, AllowanceSnapshot, BankResetCredit,
+    BankResetSummary, CreditBalance, QuotaWindowSnapshot, RateLimitDecodingError,
+    TokenUsageAvailability, TokenUsageCycle, TokenUsageDay, TokenUsageDecodingError,
+    TokenUsageSnapshot, TokenUsageSummary,
+};
+pub use time::{
+    APPLE_REFERENCE_EPOCH_SECS, CivilDateTime, MAX_VALID_TIMESTAMP_MILLIS, TimeZoneOffset,
+    TimestampParseError, UtcTimestamp,
+};
+pub use version::{
+    ProductIdentity, ProductVersion, ProductVersionError, is_lowercase_hex, is_valid_guid,
+    product_links,
+};
 
 /// Frozen identifiers and schema versions preserved across the Rust refactor.
 pub mod compat {

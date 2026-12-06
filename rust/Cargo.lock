@@ -189,12 +189,19 @@ dependencies = [
 [[package]]
 name = "quotabar-model"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "quotabar-policy"
 version = "0.1.0"
 dependencies = [
  "quotabar-model",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -210,6 +217,10 @@ name = "quotabar-store"
 version = "0.1.0"
 dependencies = [
  "quotabar-model",
+ "quotabar-policy",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

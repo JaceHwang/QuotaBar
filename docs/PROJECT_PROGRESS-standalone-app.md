@@ -1,5 +1,64 @@
 # 独立额度应用开发进度
 
+### 2026-12-06 方案 A Rust 重构 — Phase 2（核心纯逻辑与持久化 Rust 化）
+
+在已合入 `main`（`0adfe04`，PR #97）的 Phase 1 之上，完成 Phase 2 核心交付：将领域模型、纯业务策略引擎与向后兼容本地持久化完整迁移至 Rust（`quotabar-model`、`quotabar-policy`、`quotabar-store`），保持 `rust/rust-toolchain.toml` 固定为 Rust `1.100.1`、零新增第三方依赖（复用 `serde` / `serde_json` / `sha2`，严禁 `tokio`）、三个核心 crate 全量零 `unsafe`（`unsafe_code = "deny"`），不修改产品版本或 `version.txt`，不破坏既有 macOS Swift 与 Windows `.NET 10` 代码与契约。
+
+#### 1. 架构实现与向后兼容契约
+
+- **`crates/quotabar-model`（零 I/O、零 `unsafe`）**：
+  - 冻结兼容标识与产品常量：`compat`（`CodexUsageSidebar`、`com.jace.codex-quota`、Keychain/Credential Manager 键名、schema=1）、`product_links`（官网 `https://jacehwang.github.io/QuotaBar/`、仓库、Issues、更新源、Tibo X 主页）、`ProductVersion`（stable/beta 排序）、`ProductIdentity`（release 与 local-development-candidate 来源校验）。
+  - 确定性时间与模型：`UtcTimestamp`（RFC 3339 编解码 + 兼容 Swift `JSONEncoder` Apple Reference Date 浮点秒解码）、`TimeZoneOffset`、公历转换、`AllowanceSnapshot` / `QuotaWindowSnapshot` / `BankResetSummary` / `TokenUsageSnapshot` / `AccountIdentity` 及 `RateLimitDecoder` / `TokenUsageDecoder` / `TokenUsageWindow` / `AccountIdentityDecoder`。
+  - 三语本地化与展示计算：`CodexLanguageResolver`、`QuotaLocalization`（`zh-CN` / `zh-TW` / `en`）、`QuotaColorScale`（HSB 4 段渐变与插值）、`QuotaCountdownSegmenter`、`QuotaResetCountdownFormatter`、`RelativeIntervalFormatter`、`ResetFormatter`、`QuotaDetailFormatter`。
+  - 交互状态机与几何布局：`QuotaDetailInteractionState`、`TrayClickGate`、`QuotaDetailLayout`、`AttachedPanelLayout`、`NotificationBubbleLayout`、`WorkArea`。
+- **`crates/quotabar-policy`（零 I/O、零 `unsafe`）**：
+  - 完整落地全部纯业务引擎：`RefreshState`（60s 稳态刷新 + 15s→300s 指数退避）、`QuotaWarningEngine`（多级动态阈值 + 兼容旧标量阈值、固定锚点漂移保护、15s~120s 恢复重装填）、`NotificationPolicy` / `NotificationPolicyMigration` / `NotificationDeliverySnapshot`（只收紧不扩张资格快照）、`NotificationPresentationState` / `ExperienceNotificationQueue` / `ExperienceCopy`、`MessageCenterRules`（不可变快照合并、渠道并集、字段边界校验与确定性排序）、`QuotaExperienceEngine`（情绪判定、双确认恢复、SHA-256 Bank 到期分阶段回执与待基线抑制）、`BarkPayload` / `BarkResponse`（设备 key 校验、3000 字节字素簇安全截断、HTTP/JSON 分类）、`UpdateFeed` / `UpdateReminderPolicy`、`TrustedUpdateRelease`（受信任发布与 CDN 重定向校验）以及 `BetaConsent`（二次确认与停用挂起状态机）。
+- **`crates/quotabar-store`（全库零 `unsafe`、`unsafe_code = "deny"`）**：
+  - 100% 兼容 1.x 数据目录 `CodexUsageSidebar` 与全部既有文件名及双端 JSON Schema（同时兼容 Windows PascalCase + RFC 3339/整型枚举与 macOS Swift camelCase + Apple Reference Date 时间戳）。
+  - 原子写入（新建临时文件 + `sync_all()` + 原子 `rename`）与 Windows `ERROR_INVALID_HANDLE (0x80070006)` 专用兼容回退：仅对 `0x80070006` 触发 `.backup` 备份 + 复制写入 + 失败回滚；若回滚也失败则锁定 `recovery_required`（`update-channel.json` 额外落盘 `.recovery-required` 事务标记）并在重试与重启后拒绝覆盖唯一有效 `.backup`；无关错误（如 `0x80070005` / `0x80070020`）绝不绕过。
+  - 完整交付：`SingleInstanceLock`（Unix `File::try_lock()` / Windows `share_mode(0)` 零 `unsafe`）、`PreferencesStore`、`NotificationPolicyStore`、`QuotaWarningStore`、`QuotaExperienceStore`、`MessageCenterStore`、`BarkDeliveryStore`、`UpdateChannelStore`（实现 `BetaChannelPersistence`）与 `UpdateDownloadCache`（排他 `download.lock`、符号链接/重解析点拦截、SHA-256 校验、旧 GUID 任务目录导入与 64 MiB 磁盘余量检查）。
+
+#### 2. 12 组 `contracts/` 契约夹具全量覆盖清单
+
+`quotabar-policy/tests/contracts.rs` 通过清单元测试断言覆盖 `contracts/` 目录下全部 12 组 JSON 夹具（共 282 项契约断言，无遗漏或静默跳过）：
+
+| # | 契约夹具路径 | 覆盖引擎 | 用例数 | 状态 |
+| --- | --- | --- | --- | --- |
+| 1 | `contracts/bark/scenarios.json` | `BarkPayload` / `BarkResponse` | 18（3 有效 key + 8 无效 key + 7 响应分类） | 通过 |
+| 2 | `contracts/experience/recovery-sequences.json` | `QuotaExperienceEngine` | 7 组多步恢复序列 | 通过 |
+| 3 | `contracts/in-app-updates/release-cases.json` | `TrustedUpdateRelease` | 24 组发布/标签/资产安全用例 | 通过 |
+| 4 | `contracts/notifications/dynamic-bank-cases.json` | `QuotaExperienceEngine` | 7 组动态 Bank 阈值序列 | 通过 |
+| 5 | `contracts/notifications/dynamic-warning-cases.json` | `QuotaWarningEngine` | 15 组动态低额阈值/旧回执迁移/重启序列 | 通过 |
+| 6 | `contracts/notifications/matrix-cases.json` | `NotificationPolicy` | 54 组类别×渠道矩阵用例 | 通过 |
+| 7 | `contracts/notifications/message-center-cases.json` | `MessageCenterRules` & `MessageCenterStore` | 3 条持久化记录（加载、不可变合并、排序、已读） | 通过 |
+| 8 | `contracts/notifications/migration-cases.json` | `NotificationPolicyMigration` | 128 组旧偏好组合迁移用例 | 通过 |
+| 9 | `contracts/notifications/presentation-sequences.json` | `NotificationPresentationState` | 2 组显隐队列用例 | 通过 |
+| 10 | `contracts/notifications/warning-cases.json` | `QuotaWarningEngine` | 22 组标量预警/重装填/重启序列 | 通过 |
+| 11 | `contracts/rate-limits/read-response.json` | `RateLimitDecoder` / `QuotaObservation` | 1 组完整双周期+Credits+Bank 响应 | 通过 |
+| 12 | `contracts/rate-limits/updated-notification.json` | `RateLimitDecoder` | 1 组增量更新通知 | 通过 |
+
+#### 3. 1 万条消息历史压测与 Windows `0x80070006` 恢复回归实测
+
+- **10,000 条消息历史压测（`stress_ten_thousand_message_history_round_trip`，Apple M4 Pro 本机实测）**：
+  - 落盘文件大小：`2,093,415 B`（约 `2.00 MiB`，10,000 条完整记录无裁剪，无遗留 `.tmp`）；
+  - Release 模式：10,000 条原子写入 `37ms`、500 条重复捕获去重与渠道合并写回 `21ms`、全量解析校验排序重载 `11ms`、全部标为已读并写回 `16ms`；
+  - Debug 模式：写入 `112ms`、500 条去重合并 `81ms`、重载 `56ms`、全部已读 `81ms`。
+- **Windows `ERROR_INVALID_HANDLE (0x80070006)` 恢复与防覆盖回归**：
+  - 覆盖 `PreferencesStore`、`MessageCenterStore`、`NotificationPolicyStore`、`QuotaWarningStore`、`QuotaExperienceStore`、`BarkDeliveryStore` 与 `UpdateChannelStore` 全部 7 个持久化存储；
+  - 验证：正常原子写不创建 `.backup`；`0x80070006` 触发备份与兼容写并保留上一版 `.backup`；`0x80070005`/`0x80070020` 等无关错误不走兼容路径；半写损坏自动由 `.backup` 恢复；写与恢复均失败时锁定重试并阻断重启后的新实例覆盖 `.backup`；`UpdateChannelStore` 保留 `.recovery-required` 标记使未提交的有效 JSON 也不会误启用 Beta。
+
+#### 4. 验证状态与下一步
+
+- **已完成（本机 macOS）**：
+  - `./governance doctor`（`hooks=active`）；
+  - `./.governance/project/check-rust`（`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 共 64 项测试零告警全通：`quotabar-model` 17 项、`quotabar-policy` 24 项含 12 组契约夹具、`quotabar-store` 9 项、`quotabar-updater` 11 项、`quotabar-runtime`/`quotabar-ffi`/`quotabar-win` 各 1 项）；
+  - `cargo build --locked --workspace --release` 与 `--release` 10,000 条消息压测通过；
+  - `./.governance/project/check-fast` 全通；
+  - macOS Swift 单元测试 192 项、`scripts/test-macos-standalone-install.py`（14 项）、`scripts/test-macos-startup-cleanup.py`（3 项）与 `tests/test-signing-identity.sh` 全通；
+  - 本机无 `.NET 10 SDK`，Windows 原生编译/测试及双端全量 CI 交由 GitHub CI 验证。
+- **待完成**：推送分支 `codex/feat/rust-core-phase2` 并等待 GitHub macOS & Windows 双端 CI + Governance 全部绿灯后待审阅合入，随后进入 Phase 3（`quotabar-runtime` + `quotabar-ffi` + macOS AppKit 无感切核）。
+- **看板限制说明**：当前仓库不含 `.project-board/board.md` 且本会话未提供进度看板工具，已直接在本路线图记录状态与证据，未手工生成看板文件。
+
 ### 2026-12-06 方案 A Rust 重构 — Phase 1（Windows 安装更新助手 Rust 化）
 
 在已合入 `main`（`5c1dd90`）的 Phase 0 骨架之上，完成 Phase 1 核心交付：以跨平台安全 Rust 库 `quotabar-updater` 与独立原生 Windows 二进制 `quotabar-setup.exe` 替代 Windows 独立包中需要重复携带第二份自包含 `.NET 10` 运行时的 `windows/QuotaBar.Setup`，保持 `rust/rust-toolchain.toml` 固定为 Rust `1.100.1`，不修改产品版本或 `version.txt`，不破坏 `QuotaBar.Windows` 与既有双端契约。
