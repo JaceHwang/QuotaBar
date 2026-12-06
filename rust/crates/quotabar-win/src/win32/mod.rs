@@ -220,7 +220,10 @@ impl ControllerApp {
         });
 
         let (client, rx) = AppServerClient::new(config, Some(callback));
-        let start_ok = client.start().is_ok() && client.refresh().is_ok();
+        let start_ok = client.start().is_ok();
+        if start_ok {
+            let _ = client.read_account();
+        }
         self.runtime = Some(client);
         self.runtime_rx = Some(rx);
         if !start_ok {
