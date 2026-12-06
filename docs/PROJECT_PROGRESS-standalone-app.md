@@ -22,6 +22,11 @@
 
 #### 2. 验证状态与体积对比
 
+| 指标 | 基线（`v1.7.0` 公开包） | Phase 1 实测（CI `47612541927` / 提交 `3f61b9d`） | 变化 |
+| --- | --- | --- | --- |
+| Windows 安装更新助手（`setup/`） | 自包含 `.NET 10` `QuotaBar.Setup`（携带第二份完整 `.NET 10` 运行时 DLL） | 单个原生 Rust `quotabar-setup.exe`（打包路径 `setup/QuotaBar.Setup.exe`）：`547,328 B`（`0.52 MiB`） | 彻底消除第二份 `.NET 10` 运行时 |
+| Windows 独立压缩包（`.zip`） | `247,461,004 B`（`236.00 MiB`） | `211,666,320 B`（`201.86 MiB`） | **`-35,794,684 B`（`-34.14 MiB` / `-14.46%`）** |
+
 - **已完成（本机 macOS）**：
   - `./governance doctor`（`hooks=active`）；
   - `./.governance/project/check-rust`（`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 共 17 项测试：7 项 crate 单测 + 10 项 `quotabar-updater` 跨平台集成测试覆盖发布夹具、PE 元数据、ZIP 安全、channel/legacy、共享冲突重试、`ERROR_INVALID_HANDLE` 事务恢复及应用内更新全路径 E2E，全部零告警通过）；
@@ -29,8 +34,12 @@
   - `./.governance/project/check-fast`（仓库治理、宿主隔离、update-feed 14 项、pages-site 6 项、release-tag-routing 4 项、development-sync 16 项、release-ci 10 项全通）；
   - macOS Swift 单元测试 192 项全通、`scripts/test-macos-standalone-install.py`（14 项）、`scripts/test-macos-startup-cleanup.py`（3 项）、`tests/test-signing-identity.sh` 与 `scripts/test-macos-in-app-update.py`（15 个场景）全通；
   - 本机无 `.NET 10 SDK`，`.governance/project/check-full` 中的 `dotnet` 部分与 Windows 原生构建/测试交由 GitHub 双端 CI 执行。
-- **GitHub 双端 CI 实测与体积对比**：待本次 PR 双端 CI 运行完成后补录实测结果、Windows `quotabar-setup.exe` 体积及独立包相对 `v1.7.0`（`236.0 MiB`）的体积变化。
+- **已完成（GitHub 双端 CI，来源提交 `3f61b9de62b6bfdbad1bcdad74ef5e336f684682`）**：
+  - CI 运行 `47612541927`（PR）/ `47612538708`（push）与 Governance 运行 `47612541947`（PR）/ `47612538717`（push）双端全绿通过（8/8）：
+    - **Windows 作业（`windows-latest`）**：`check-fast`、`check-rust`（`fmt` / `clippy -D warnings` / `cargo test --workspace` 共 18 项测试零告警全通，含 `quotabar-win` Windows 边界单测与 10 项 `quotabar-updater` 集成测试）、`.NET 10` `QuotaBar.Core.Tests`、`QuotaBar.Windows.Tests`、`build-windows-standalone.py`（编译 Rust `quotabar-setup.exe` `547,328 B` 并打包出 `211,666,320 B` 候选 ZIP）、`verify-windows-standalone.py`（确认 `setup/` 仅含单个原生 PE x64 `setup/QuotaBar.Setup.exe` 与全量来源/摘要一致）、`test-windows-standalone-startup.py`、`test-windows-standalone-install.py`（安装、COM 开始菜单快捷方式、升级、回退、卸载、用户数据保留）及 `test-windows-in-app-update.py` 全部 9 个模式（`receipt-failure`、`cancel`、`happy`、`rollback`、`corrupt`、`expired`、`beta-happy`、`beta-denied`、`beta-revoked`）全通。
+    - **macOS 作业（`macos-26`）**：`./governance check all`（含 Rust、Swift 192 项、.NET 10 Core/Portable 测试与 Windows 工程交叉编译）、`scripts/test-macos-in-app-update.py` 与独立 DMG 候选构建/校验全通。
 - **未运行项**：Windows 11 物理设备实机安装/升级/回退验收尚未运行（待后续 Windows 11 实机补充，不以 CI 结果替代实机验收）。
+- **下一步**：PR #97 审阅合入 `main` 后，等待主人授权进入 Phase 2（按 `contracts/` 夹具将 `quotabar-model`、`quotabar-policy`、`quotabar-store`、`quotabar-runtime` 核心领域逻辑与存储契约迁移至 Rust）。
 - **看板限制说明**：当前仓库不含 `.project-board/board.md` 且本会话未提供进度看板工具，已直接在本路线图记录状态与证据，未手工生成看板文件。
 
 ### 2026-12-06 方案 A Rust 重构 — Phase 0（基线测量、Workspace 骨架与治理/CI 接入）
