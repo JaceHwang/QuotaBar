@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.0-beta.1](https://github.com/JaceHwang/QuotaBar/compare/v1.7.1-beta.2...v2.0.0-beta.1) (2026-12-06)
+
+
+### Features
+
+* **beta:** sync rust rebuild for v2.0.0-beta.1 ([#101](https://github.com/JaceHwang/QuotaBar/issues/101)) ([b019d07](https://github.com/JaceHwang/QuotaBar/commit/b019d07cf80a77eefffbde998920de3b030c8a0d))
+
 ## [1.7.1-beta.2](https://github.com/JaceHwang/QuotaBar/compare/v1.7.1-beta.1...v1.7.1-beta.2) (2026-12-01)
 
 
