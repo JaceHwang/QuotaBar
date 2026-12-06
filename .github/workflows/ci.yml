@@ -17,9 +17,24 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
-      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+      - name: Setup Rust toolchain
+        working-directory: rust
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustup show active-toolchain
+          rustc --version
+          cargo --version
+      - name: Cache Rust workspace
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          dotnet-version: 10.0.x
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            rust/target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.toml', 'rust/Cargo.lock', 'rust/crates/*/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
       - name: Validate standalone repository
         run: ./governance check all
       - name: Native update helper transactions
@@ -47,26 +62,34 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
-      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+      - name: Setup Rust toolchain
+        working-directory: rust
+        shell: bash
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustup show active-toolchain
+          rustc --version
+          cargo --version
+      - name: Cache Rust workspace
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          dotnet-version: 10.0.x
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            rust/target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.toml', 'rust/Cargo.lock', 'rust/crates/*/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
       - name: Validate repository and synchronization policy
         shell: bash
         run: |
           # Native Windows Python must resolve Git Bash before System32's WSL shim.
           export PATH="/usr/bin:$PATH"
           ./.governance/project/check-fast
-      - name: Core behavior, protocol and install transactions
-        run: dotnet run --project windows/QuotaBar.Core.Tests --configuration Release
-      - name: Native Windows UI smoke and rendering
-        env:
-          QUOTABAR_TEST_ARTIFACTS: ${{ github.workspace }}/.dist/windows-ui-tests
-        run: dotnet run --project windows/QuotaBar.Windows.Tests --configuration Release
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: quotabar-windows-ui
-          path: .dist/windows-ui-tests/
-          if-no-files-found: error
+      - name: Rust workspace format, clippy and tests
+        shell: bash
+        run: ./.governance/project/check-rust
       - name: Build self-contained candidate with verified runtime
         run: python scripts/build-windows-standalone.py
       - name: Verify candidate source and complete payload
@@ -101,5 +124,4 @@ jobs:
             .dist/standalone-windows/candidate-*/SHA256SUMS.txt
             .dist/standalone-windows/candidate-*/QuotaBar/PROVENANCE.json
             .dist/standalone-windows/candidate-*/QuotaBar/package.json
-            .dist/windows-ui-tests/
           if-no-files-found: error

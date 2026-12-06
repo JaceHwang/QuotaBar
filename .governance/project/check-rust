@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+repo_root=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
+if ! command -v cargo >/dev/null 2>&1; then
+  if [ -n "${HOME:-}" ] && { [ -x "$HOME/.cargo/bin/cargo" ] || [ -x "$HOME/.cargo/bin/cargo.exe" ]; }; then
+    PATH="$HOME/.cargo/bin:$PATH"
+    export PATH
+  fi
+fi
+cd "$repo_root/rust"
+status=0
+cargo fmt --all -- --check || status=$?
+cargo clippy --workspace --all-targets -- -D warnings || status=$?
+cargo test --workspace || status=$?
+if [ "$(uname -s)" = "Darwin" ]; then
+  cargo build --locked -p quotabar-ffi || status=$?
+  if [ -f "$repo_root/rust/target/debug/libquotabar_ffi.a" ]; then
+    mkdir -p "$repo_root/rust/target/ffi"
+    cp "$repo_root/rust/target/debug/libquotabar_ffi.a" "$repo_root/rust/target/ffi/libquotabar_ffi.a"
+  fi
+fi
+exit "$status"

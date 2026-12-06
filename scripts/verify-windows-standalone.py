@@ -27,6 +27,10 @@ def main():
         path=package.joinpath(*relative.parts)
         assert not path.is_symlink()
         with path.open("rb") as stream: assert sha(stream)==value,name
+    setup_files = sorted(name for name in expected if name.startswith("setup/"))
+    assert setup_files == ["setup/QuotaBar.Setup.exe"], f"Setup directory must contain only standalone native QuotaBar.Setup.exe: {setup_files}"
+    dll_files = sorted(name for name in expected if name.lower().endswith(".dll"))
+    assert not dll_files, f"Pure-Rust Windows standalone package must not contain .NET/managed DLLs: {dll_files[:10]}"
     for name in ["QuotaBar.exe","setup/QuotaBar.Setup.exe","runtime/codex.exe"]:
         with (package/name).open("rb") as stream:
             assert stream.read(2)==b"MZ",name

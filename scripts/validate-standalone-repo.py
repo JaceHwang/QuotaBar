@@ -12,12 +12,19 @@ for p in (root/'native/Sources').rglob('*.swift'):
     text=p.read_text()
     for forbidden in ['AXUIElement', 'AXIsProcessTrusted', 'CGWindowListCopyWindowInfo', 'HostDiscovery', 'RuntimeCoordinator', 'CompanionRuntimeConfiguration']:
         assert forbidden not in text,(str(p.relative_to(root)),forbidden)
-for name in ['windows/QuotaBar.Core/QuotaBar.Core.csproj','windows/QuotaBar.Windows/QuotaBar.Windows.csproj','windows/QuotaBar.Setup/QuotaBar.Setup.csproj','scripts/build-windows-standalone.py','docs/WINDOWS_STANDALONE.zh-CN.md']:
+assert not (root/'windows').exists(), 'Legacy .NET windows/ tree must not remain after Phase 4 Rust cutover'
+for name in ['scripts/build-windows-standalone.py','docs/WINDOWS_STANDALONE.zh-CN.md','rust/crates/quotabar-win/src/main.rs']:
     assert (root/name).is_file(),name
-for p in (root/'windows').rglob('*.cs'):
-    if {'bin','obj'} & set(p.relative_to(root/'windows').parts): continue
+for name in ['rust/Cargo.toml','rust/rust-toolchain.toml',*[f'rust/crates/{crate}/Cargo.toml' for crate in ('quotabar-model','quotabar-policy','quotabar-store','quotabar-runtime','quotabar-updater','quotabar-ffi','quotabar-win')]]:
+    assert (root/name).is_file(),name
+for header_name in ('quotabar_ffi.h', 'module.modulemap'):
+    rust_header = root/'rust/crates/quotabar-ffi/include'/header_name
+    swift_header = root/'native/Sources/CQuotaBarFFI/include'/header_name
+    assert rust_header.is_file() and swift_header.is_file(), header_name
+    assert rust_header.read_bytes() == swift_header.read_bytes(), f'CQuotaBarFFI {header_name} drifted from rust/crates/quotabar-ffi/include'
+for p in (root/'rust/crates').rglob('*.rs'):
     text=p.read_text()
-    for forbidden in ['UIAutomationClient', 'AutomationElement.FromHandle', 'GetProcessesByName("Codex")', 'FindWindow("Codex"']:
+    for forbidden in ['AXUIElement', 'AXIsProcessTrusted', 'CGWindowListCopyWindowInfo', 'UIAutomationClient', 'AutomationElement.FromHandle', 'FindWindow("Codex"']:
         assert forbidden not in text,(str(p.relative_to(root)),forbidden)
 for p in [*root.glob('*.json'),*(root/'.governance').rglob('*.json'),*(root/'contracts').rglob('*.json')]:
     json.loads(p.read_text())

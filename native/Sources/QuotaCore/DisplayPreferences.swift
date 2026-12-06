@@ -11,26 +11,12 @@ public enum CodexInterfaceTheme: String, Equatable, Sendable {
 }
 
 public enum CodexLanguageResolver {
-    public static func map(_ localeIdentifier: String) -> CodexDisplayLanguage {
-        let normalized = localeIdentifier
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "_", with: "-")
-            .lowercased()
-        let components = normalized.split(separator: "-").map(String.init)
+    private struct Request: Encodable { let locale: String }
 
-        guard components.first == "zh" else {
+    public static func map(_ localeIdentifier: String) -> CodexDisplayLanguage {
+        guard let wire = try? RustFFI.invoke("language.resolve", Request(locale: localeIdentifier), as: String.self) else {
             return .english
         }
-        if components.contains("hant") {
-            return .traditionalChinese
-        }
-        if components.contains("hans") {
-            return .simplifiedChinese
-        }
-        if components.contains(where: { ["tw", "hk", "mo"].contains($0) }) {
-            return .traditionalChinese
-        }
-        return .simplifiedChinese
+        return CodexDisplayLanguage(ffiWireValue: wire)
     }
-
 }

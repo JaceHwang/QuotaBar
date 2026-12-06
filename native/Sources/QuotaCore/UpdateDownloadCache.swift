@@ -1,34 +1,41 @@
+import CQuotaBarFFI
 import Foundation
-import Darwin
 
-/// Holds the reservation until verified assets have been copied to a new job.
+/// Holds the Rust-managed exclusive `download.lock` reservation until verified assets have been copied to a new job.
 final class UpdateDownloadCache {
     private let root: URL
     private let directory: URL
-    private let reservation: Int32
+    private let reservation: OpaquePointer
 
     init(root: URL) throws {
         self.root = root
         directory = root.appendingPathComponent("downloads", isDirectory: true)
-        try Self.rejectLink(root)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        try Self.rejectLink(directory)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let fd = open(directory.appendingPathComponent("download.lock").path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
-        var info = stat()
-        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, flock(fd, LOCK_EX | LOCK_NB) == 0 else {
-            close(fd); throw CocoaError(.fileWriteUnknown)
+        var errPtr: UnsafeMutablePointer<CChar>?
+        let handle = root.path.withCString { cPath in
+            quotabar_ffi_download_cache_open(cPath, &errPtr)
         }
-        reservation = fd
+        if let errPtr {
+            quotabar_ffi_string_free(errPtr)
+        }
+        guard let handle else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        reservation = handle
     }
-    deinit { flock(reservation, LOCK_UN); close(reservation) }
+
+    deinit {
+        quotabar_ffi_download_cache_free(reservation)
+    }
 
     static func rejectLink(_ url: URL) throws {
         do {
             let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
-            if attrs[.type] as? FileAttributeType == .typeSymbolicLink { throw CocoaError(.fileWriteInvalidFileName) }
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile { return }
+            if attrs[.type] as? FileAttributeType == .typeSymbolicLink {
+                throw CocoaError(.fileWriteInvalidFileName)
+            }
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return
+        }
     }
 
     func get(_ asset: UpdateAsset, transport: any UpdateTransport, progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
@@ -59,7 +66,10 @@ final class UpdateDownloadCache {
         let fm = FileManager.default
         let jobs = try fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.contentModificationDateKey])
             .filter { UUID(uuidString: $0.lastPathComponent) != nil }
-            .sorted { ((try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) > ((try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) }
+            .sorted {
+                ((try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast)
+                    > ((try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast)
+            }
         for job in jobs.prefix(100) {
             try Task.checkCancellation()
             let values = try job.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])

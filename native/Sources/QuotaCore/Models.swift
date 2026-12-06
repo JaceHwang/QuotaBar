@@ -1,6 +1,6 @@
 import Foundation
 
-public struct CreditBalance: Equatable, Sendable {
+public struct CreditBalance: Equatable, Sendable, Codable {
     public let hasCredits: Bool
     public let unlimited: Bool
     public let balance: String?
@@ -12,7 +12,7 @@ public struct CreditBalance: Equatable, Sendable {
     }
 }
 
-public struct BankResetCredit: Equatable, Sendable {
+public struct BankResetCredit: Equatable, Sendable, Codable {
     public let id: String?
     public let resetType: String?
     public let status: String?
@@ -39,7 +39,7 @@ public struct BankResetCredit: Equatable, Sendable {
     }
 }
 
-public struct BankResetSummary: Equatable, Sendable {
+public struct BankResetSummary: Equatable, Sendable, Codable {
     public let availableCount: Int
     public let credits: [BankResetCredit]?
 
@@ -49,7 +49,7 @@ public struct BankResetSummary: Equatable, Sendable {
     }
 }
 
-public struct QuotaWindowSnapshot: Equatable, Sendable {
+public struct QuotaWindowSnapshot: Equatable, Sendable, Codable {
     public let usedPercent: Double
     public let remainingPercent: Int
     public let resetsAt: Date
@@ -68,7 +68,7 @@ public struct QuotaWindowSnapshot: Equatable, Sendable {
     }
 }
 
-public struct AllowanceSnapshot: Equatable, Sendable {
+public struct AllowanceSnapshot: Equatable, Sendable, Codable {
     public let primary: QuotaWindowSnapshot
     public let secondary: QuotaWindowSnapshot?
     public let receivedAt: Date
@@ -160,13 +160,13 @@ public enum RateLimitDecodingError: Error, Equatable, Sendable {
     case invalidNumber
 }
 
-public enum TokenUsageAvailability: Equatable, Sendable {
+public enum TokenUsageAvailability: String, Equatable, Sendable, Codable {
     case available
     case unavailable
     case unsupported
 }
 
-public struct TokenUsageDay: Equatable, Sendable {
+public struct TokenUsageDay: Equatable, Sendable, Codable {
     public let date: Date
     public let tokens: Int64
 
@@ -178,7 +178,7 @@ public struct TokenUsageDay: Equatable, Sendable {
     }
 }
 
-public struct TokenUsageSummary: Equatable, Sendable {
+public struct TokenUsageSummary: Equatable, Sendable, Codable {
     public let lifetimeTokens: Int64?
     public let peakDailyTokens: Int64?
     public let longestRunningTurnSec: Int?
@@ -200,7 +200,7 @@ public struct TokenUsageSummary: Equatable, Sendable {
     }
 }
 
-public struct TokenUsageSnapshot: Equatable, Sendable {
+public struct TokenUsageSnapshot: Equatable, Sendable, Codable {
     public let receivedAt: Date
     public let dailyBuckets: [TokenUsageDay]
     public let summary: TokenUsageSummary?
@@ -219,7 +219,7 @@ public struct TokenUsageSnapshot: Equatable, Sendable {
     }
 }
 
-public struct TokenUsageCycle: Equatable, Sendable {
+public struct TokenUsageCycle: Equatable, Sendable, Codable {
     public let dailyBuckets: [TokenUsageDay]
     public let totalTokens: Int64
 

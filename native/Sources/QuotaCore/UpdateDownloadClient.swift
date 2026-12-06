@@ -1,40 +1,62 @@
 import Foundation
-import CryptoKit
 
 public protocol UpdateTransport: Sendable {
     func metadata(_ url: URL, limit: Int) async throws -> Data
     func download(_ asset: UpdateAsset, to url: URL, progress: @escaping @Sendable (Int64) -> Void) async throws
 }
+
 public struct DownloadedUpdate: Sendable {
     public let release: TrustedUpdateRelease
     public let directory: URL
     public let archive: URL
     public let provenance: URL
 }
+
 public enum UpdateFileIntegrity {
-    public static func sha256(_ url: URL) throws -> String {
-        let file = try FileHandle(forReadingFrom: url); defer { try? file.close() }
-        var hash = SHA256()
-        while let bytes = try file.read(upToCount: 65536), !bytes.isEmpty { try Task.checkCancellation(); hash.update(data: bytes) }
-        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+    private struct Sha256Request: Encodable { let path: String }
+    private struct ProvenanceRequest: Encodable {
+        let rawJson: String
+        let release: TrustedUpdateRelease
     }
+
+    public static func sha256(_ url: URL) throws -> String {
+        try Task.checkCancellation()
+        return try RustFFI.invoke("store.sha256_file", Sha256Request(path: url.path), as: String.self)
+    }
+
     public static func verify(_ file: URL, asset: UpdateAsset) throws {
         let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true, Int64(values.fileSize ?? -1) == asset.size,
               try sha256(file) == asset.sha256 else { throw CocoaError(.fileReadCorruptFile) }
     }
+
     public static func provenance(_ bytes: Data, release: TrustedUpdateRelease) throws {
-        struct Proof: Decodable { let kind: String; let version: String; let releaseTag: String; let sourceCommit: String; let workingTreeDirty: Bool }
         guard bytes.count <= 1024 * 1024 else { throw CocoaError(.fileReadTooLarge) }
-        let value = try JSONDecoder().decode(Proof.self, from: bytes)
-        guard value.kind == "release", value.version == release.version, value.releaseTag == "v" + release.version,
-              value.sourceCommit == release.sourceCommit, !value.workingTreeDirty else { throw CocoaError(.fileReadCorruptFile) }
+        guard let raw = String(data: bytes, encoding: .utf8) else { throw CocoaError(.fileReadCorruptFile) }
+        do {
+            _ = try RustFFI.invoke(
+                "policy.trusted_release_verify_provenance",
+                ProvenanceRequest(rawJson: raw, release: release),
+                as: Bool.self
+            )
+        } catch {
+            throw CocoaError(.fileReadCorruptFile)
+        }
     }
 }
+
 public struct UpdateDownloadClient: Sendable {
     private let transport: any UpdateTransport
     public init(transport: any UpdateTransport = UpdateHTTPTransport()) { self.transport = transport }
-    public func download(version: String, platform: String, currentVersion: String, cache: URL, allowBeta: Bool = false, progress: @escaping @Sendable (Int64, Int64) -> Void = { _, _ in }) async throws -> DownloadedUpdate {
+
+    public func download(
+        version: String,
+        platform: String,
+        currentVersion: String,
+        cache: URL,
+        allowBeta: Bool = false,
+        progress: @escaping @Sendable (Int64, Int64) -> Void = { _, _ in }
+    ) async throws -> DownloadedUpdate {
         let metadata = try await transport.metadata(TrustedUpdateRelease.apiURL(version: version), limit: 2 * 1024 * 1024)
         var tag = try await transport.metadata(TrustedUpdateRelease.tagURL(version: version), limit: 1024 * 1024)
         for _ in 0..<2 {
@@ -70,7 +92,7 @@ public struct UpdateDownloadClient: Sendable {
     }
 }
 
-/// Per-request delegate. It never shares redirect counters or credentials across downloads.
+/// Per-request delegate for custom URLSession test overrides.
 private final class UpdateTransferGuard: NSObject, URLSessionTaskDelegate, URLSessionDownloadDelegate, @unchecked Sendable {
     let maximum: Int64
     let api: Bool
@@ -92,16 +114,49 @@ private final class UpdateTransferGuard: NSObject, URLSessionTaskDelegate, URLSe
     }
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
 }
+
 public final class UpdateHTTPTransport: UpdateTransport, @unchecked Sendable {
-    private let session: URLSession
-    public init(configuration: URLSessionConfiguration = .ephemeral) {
-        configuration.httpCookieStorage = nil; configuration.urlCredentialStorage = nil; configuration.urlCache = nil
-        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        configuration.timeoutIntervalForRequest = 30; configuration.timeoutIntervalForResource = 900
-        session = URLSession(configuration: configuration)
+    private struct MetadataRequest: Encodable {
+        let url: String
+        let limit: UInt64
+        let allowInsecureLoopback: Bool
     }
-    deinit { session.invalidateAndCancel() }
+    private struct DownloadRequest: Encodable {
+        let asset: UpdateAsset
+        let destination: String
+        let allowInsecureLoopback: Bool
+    }
+    private struct DownloadResponse: Decodable { let received: Int64 }
+
+    private let session: URLSession?
+
+    public init() {
+        self.session = nil
+    }
+
+    public init(configuration: URLSessionConfiguration) {
+        configuration.httpCookieStorage = nil
+        configuration.urlCredentialStorage = nil
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.timeoutIntervalForRequest = 30
+        configuration.timeoutIntervalForResource = 900
+        self.session = URLSession(configuration: configuration)
+    }
+
+    deinit { session?.invalidateAndCancel() }
+
     public func metadata(_ url: URL, limit: Int) async throws -> Data {
+        guard let session else {
+            return try await Task.detached {
+                let text = try RustFFI.invoke(
+                    "http.fetch_release_metadata",
+                    MetadataRequest(url: url.absoluteString, limit: UInt64(max(0, limit)), allowInsecureLoopback: false),
+                    as: String.self
+                )
+                return Data(text.utf8)
+            }.value
+        }
         guard url.scheme == "https", url.host == "api.github.com", url.port == nil, url.user == nil, url.password == nil, url.fragment == nil, url.query == nil,
               url.path.hasPrefix("/repos/\(TrustedUpdateRelease.repository)/") else { throw URLError(.unsupportedURL) }
         var request = URLRequest(url: url); request.setValue("QuotaBar", forHTTPHeaderField: "User-Agent"); request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept"); request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
@@ -111,7 +166,19 @@ public final class UpdateHTTPTransport: UpdateTransport, @unchecked Sendable {
         for try await byte in bytes { try Task.checkCancellation(); guard data.count < limit else { throw URLError(.dataLengthExceedsMaximum) }; data.append(byte) }
         return data
     }
+
     public func download(_ asset: UpdateAsset, to destination: URL, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        guard let session else {
+            let received = try await Task.detached {
+                try RustFFI.invoke(
+                    "http.download_asset",
+                    DownloadRequest(asset: asset, destination: destination.path, allowInsecureLoopback: false),
+                    as: DownloadResponse.self
+                ).received
+            }.value
+            progress(received)
+            return
+        }
         guard asset.url.host == "github.com", asset.url.path.hasPrefix("/\(TrustedUpdateRelease.repository)/releases/download/"), asset.url.query == nil, TrustedUpdateRelease.allowedDownloadRedirect(asset.url) else { throw URLError(.unsupportedURL) }
         let fm = FileManager.default
         try Task.checkCancellation(); try UpdateDownloadCache.rejectLink(destination)

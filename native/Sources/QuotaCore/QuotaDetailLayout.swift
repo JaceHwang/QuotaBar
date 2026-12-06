@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 
 public struct QuotaDetailHeaderFrames: Equatable, Sendable {
     public let title: CGRect
@@ -60,7 +61,6 @@ public struct QuotaDetailInformationFrames: Equatable, Sendable {
 }
 
 public enum QuotaDetailLayout {
-    /// Compact dimensions tuned to the native Codex popover scale.
     public static let width: CGFloat = 360
     public static let headerHeight: CGFloat = 120
     public static let dualQuotaHeaderHeight: CGFloat = 171
@@ -70,25 +70,42 @@ public enum QuotaDetailLayout {
     public static let controlGap: CGFloat = 8
     public static let tokenBandHeight: CGFloat = 150
     public static let tokenBandGap: CGFloat = 6
-    public static let tokenBandReservedHeight: CGFloat =
-        tokenBandHeight + tokenBandGap * 2
+    public static let tokenBandReservedHeight: CGFloat = tokenBandHeight + tokenBandGap * 2
     public static let contentHorizontalInset: CGFloat = 18
     public static let rowTopGap: CGFloat = 10
     public static let footerHeight: CGFloat = 44
     public static let minimumRowViewportHeight: CGFloat = rowHeight * 2
-    /// The default table viewport mirrors eight native detail rows. Content
-    /// shorter than that keeps the popover stable instead of collapsing.
     public static let defaultRowViewportHeight: CGFloat = rowHeight * 8
+
+    private struct HeaderFramesDTO: Decodable {
+        let title: FFIRect
+        let lockButton: FFIRect
+        let versionBadge: FFIRect
+        let primaryLabel: FFIRect
+        let remaining: FFIRect
+        let progress: FFIRect
+        let secondaryLabel: FFIRect
+        let secondaryRemaining: FFIRect
+        let secondaryProgress: FFIRect
+    }
+
+    private struct InfoFramesDTO: Decodable {
+        let topDivider: FFIRect
+        let tokenBand: FFIRect
+        let tokenDivider: FFIRect
+        let rowArea: FFIRect
+        let footerDivider: FFIRect
+        let footer: FFIRect
+    }
 
     public static func headerHeight(secondaryQuotaVisible: Bool) -> CGFloat {
         secondaryQuotaVisible ? dualQuotaHeaderHeight : headerHeight
     }
 
-    public static func titleWidth(
-        intrinsicWidth: CGFloat,
-        fittingWidth: CGFloat
-    ) -> CGFloat {
-        ceil(max(0, max(intrinsicWidth, fittingWidth)))
+    public static func titleWidth(intrinsicWidth: CGFloat, fittingWidth: CGFloat) -> CGFloat {
+        struct Req: Encodable { let op = "titleWidth"; let intrinsicWidth: Double; let fittingWidth: Double }
+        let value = (try? RustFFI.invoke("layout.detail", Req(intrinsicWidth: Double(intrinsicWidth), fittingWidth: Double(fittingWidth)), as: Double.self)) ?? 0
+        return CGFloat(value)
     }
 
     public static func headerFrames(
@@ -98,167 +115,89 @@ public enum QuotaDetailLayout {
         lockButtonWidth: CGFloat = 0,
         secondaryQuotaVisible: Bool = false
     ) -> QuotaDetailHeaderFrames {
-        let badgeWidth = max(0, versionBadgeWidth)
-        let resolvedLockButtonWidth = max(0, lockButtonWidth)
-        let titleX = bounds.minX + contentHorizontalInset + 32 + 10
-        let versionBadge = CGRect(
-            x: bounds.maxX - contentHorizontalInset - badgeWidth,
-            y: bounds.maxY - 42,
-            width: badgeWidth,
-            height: 22
-        )
-        let lockButton = resolvedLockButtonWidth > 0
-            ? CGRect(
-                x: versionBadge.minX - 6 - resolvedLockButtonWidth,
-                y: versionBadge.midY - 13,
-                width: resolvedLockButtonWidth,
-                height: 26
-            )
-            : .zero
-        let trailingControlMinX = resolvedLockButtonWidth > 0
-            ? lockButton.minX
-            : versionBadge.minX
-        let maximumTitleWidth = max(
-            0,
-            trailingControlMinX - 8 - titleX
-        )
-        let title = CGRect(
-            x: titleX,
-            y: bounds.maxY - 42,
-            width: min(max(0, titleWidth), maximumTitleWidth),
-            height: 22
-        )
-        let quotaWidth = max(0, bounds.width - contentHorizontalInset * 2)
-        let quotaLabelWidth = floor(quotaWidth * 0.5)
-        let quotaValueX = bounds.minX + contentHorizontalInset + quotaLabelWidth
-        let quotaValueWidth = max(0, quotaWidth - quotaLabelWidth)
-        let primaryLabel = CGRect(
-            x: bounds.minX + contentHorizontalInset,
-            y: bounds.maxY - 82,
-            width: quotaLabelWidth,
-            height: 20
-        )
-        let remaining = CGRect(
-            x: quotaValueX,
-            y: bounds.maxY - 86,
-            width: quotaValueWidth,
-            height: 28
-        )
-        let progress = CGRect(
-            x: bounds.minX + contentHorizontalInset,
-            y: bounds.maxY - 99,
-            width: quotaWidth,
-            height: 6
-        )
-        let secondaryLabel = secondaryQuotaVisible
-            ? CGRect(
-                x: bounds.minX + contentHorizontalInset,
-                y: bounds.maxY - 129,
-                width: quotaLabelWidth,
-                height: 20
-            )
-            : .zero
-        let secondaryRemaining = secondaryQuotaVisible
-            ? CGRect(
-                x: quotaValueX,
-                y: bounds.maxY - 133,
-                width: quotaValueWidth,
-                height: 28
-            )
-            : .zero
-        let secondaryProgress = secondaryQuotaVisible
-            ? CGRect(
-                x: bounds.minX + contentHorizontalInset,
-                y: bounds.maxY - 146,
-                width: quotaWidth,
-                height: 6
-            )
-            : .zero
+        struct Req: Encodable {
+            let op = "headerFrames"
+            let bounds: FFIRect
+            let titleWidth: Double
+            let versionBadgeWidth: Double
+            let lockButtonWidth: Double
+            let secondaryQuotaVisible: Bool
+        }
+        guard let dto = try? RustFFI.invoke(
+            "layout.detail",
+            Req(
+                bounds: FFIRect(bounds),
+                titleWidth: Double(titleWidth),
+                versionBadgeWidth: Double(versionBadgeWidth),
+                lockButtonWidth: Double(lockButtonWidth),
+                secondaryQuotaVisible: secondaryQuotaVisible
+            ),
+            as: HeaderFramesDTO.self
+        ) else {
+            return QuotaDetailHeaderFrames(title: .zero, versionBadge: .zero, remaining: .zero, progress: .zero)
+        }
         return QuotaDetailHeaderFrames(
-            title: title,
-            lockButton: lockButton,
-            versionBadge: versionBadge,
-            primaryLabel: primaryLabel,
-            remaining: remaining,
-            progress: progress,
-            secondaryLabel: secondaryLabel,
-            secondaryRemaining: secondaryRemaining,
-            secondaryProgress: secondaryProgress
+            title: dto.title.cgRect,
+            lockButton: dto.lockButton.cgRect,
+            versionBadge: dto.versionBadge.cgRect,
+            primaryLabel: dto.primaryLabel.cgRect,
+            remaining: dto.remaining.cgRect,
+            progress: dto.progress.cgRect,
+            secondaryLabel: dto.secondaryLabel.cgRect,
+            secondaryRemaining: dto.secondaryRemaining.cgRect,
+            secondaryProgress: dto.secondaryProgress.cgRect
         )
     }
 
     public static func informationFrames(
         in bounds: CGRect,
-        tokenUsageVisible: Bool = false,
+        tokenUsageVisible: Bool,
         secondaryQuotaVisible: Bool = false
     ) -> QuotaDetailInformationFrames {
-        let headerHeight = headerHeight(secondaryQuotaVisible: secondaryQuotaVisible)
-        let tokenBand: CGRect
-        if tokenUsageVisible {
-            tokenBand = CGRect(
-                x: bounds.minX + contentHorizontalInset,
-                y: bounds.maxY - headerHeight - tokenBandGap - tokenBandHeight,
-                width: max(0, bounds.width - contentHorizontalInset * 2),
-                height: tokenBandHeight
-            )
-        } else {
-            tokenBand = .zero
+        struct Req: Encodable {
+            let op = "informationFrames"
+            let bounds: FFIRect
+            let tokenUsageVisible: Bool
+            let secondaryQuotaVisible: Bool
+        }
+        guard let dto = try? RustFFI.invoke(
+            "layout.detail",
+            Req(bounds: FFIRect(bounds), tokenUsageVisible: tokenUsageVisible, secondaryQuotaVisible: secondaryQuotaVisible),
+            as: InfoFramesDTO.self
+        ) else {
+            return QuotaDetailInformationFrames(topDivider: .zero, tokenBand: .zero, tokenDivider: .zero, rowArea: .zero, footerDivider: .zero, footer: .zero)
         }
         return QuotaDetailInformationFrames(
-            topDivider: CGRect(
-                x: bounds.minX,
-                y: bounds.maxY - headerHeight,
-                width: bounds.width,
-                height: 1
-            ),
-            tokenBand: tokenBand,
-            tokenDivider: tokenUsageVisible
-                ? CGRect(
-                    x: bounds.minX + contentHorizontalInset,
-                    y: tokenBand.minY - tokenBandGap / 2,
-                    width: max(0, bounds.width - contentHorizontalInset * 2),
-                    height: 1
-                )
-                : .zero,
-            rowArea: rowAreaFrame(
-                in: bounds,
-                tokenUsageVisible: tokenUsageVisible,
-                secondaryQuotaVisible: secondaryQuotaVisible
-            ),
-            footerDivider: CGRect(
-                x: bounds.minX,
-                y: footerFrame(in: bounds).maxY,
-                width: bounds.width,
-                height: 1
-            ),
-            footer: footerFrame(in: bounds)
+            topDivider: dto.topDivider.cgRect,
+            tokenBand: dto.tokenBand.cgRect,
+            tokenDivider: dto.tokenDivider.cgRect,
+            rowArea: dto.rowArea.cgRect,
+            footerDivider: dto.footerDivider.cgRect,
+            footer: dto.footer.cgRect
         )
     }
 
     public static func rowAreaFrame(
         in bounds: CGRect,
-        tokenUsageVisible: Bool = false,
+        tokenUsageVisible: Bool,
         secondaryQuotaVisible: Bool = false
     ) -> CGRect {
-        let informationHeight = headerHeight(secondaryQuotaVisible: secondaryQuotaVisible)
-        let reservedHeight = informationHeight + (
-            tokenUsageVisible ? tokenBandReservedHeight : 0
-        ) + footerHeight
-        return CGRect(
-            x: bounds.minX,
-            y: bounds.minY + footerHeight + rowTopGap,
-            width: bounds.width,
-            height: max(0, bounds.height - rowTopGap - reservedHeight)
-        )
+        struct Req: Encodable {
+            let op = "rowAreaFrame"
+            let bounds: FFIRect
+            let tokenUsageVisible: Bool
+            let secondaryQuotaVisible: Bool
+        }
+        return (try? RustFFI.invoke(
+            "layout.detail",
+            Req(bounds: FFIRect(bounds), tokenUsageVisible: tokenUsageVisible, secondaryQuotaVisible: secondaryQuotaVisible),
+            as: FFIRect.self
+        ))?.cgRect ?? .zero
     }
 
     public static func footerFrame(in bounds: CGRect) -> CGRect {
-        CGRect(
-            x: bounds.minX,
-            y: bounds.minY,
-            width: bounds.width,
-            height: footerHeight
-        )
+        struct Req: Encodable { let op = "footerFrame"; let bounds: FFIRect }
+        return (try? RustFFI.invoke("layout.detail", Req(bounds: FFIRect(bounds)), as: FFIRect.self))?.cgRect ?? .zero
     }
 
     public static func contentHeight(
@@ -266,20 +205,35 @@ public enum QuotaDetailLayout {
         tokenUsageVisible: Bool = false,
         secondaryQuotaVisible: Bool = false
     ) -> CGFloat {
-        contentHeight(
-            rowContentHeight: CGFloat(max(0, rowCount)) * rowHeight,
-            tokenUsageVisible: tokenUsageVisible,
-            secondaryQuotaVisible: secondaryQuotaVisible
-        )
+        struct Req: Encodable {
+            let op = "contentHeightForRows"
+            let rowCount: Int
+            let tokenUsageVisible: Bool
+            let secondaryQuotaVisible: Bool
+        }
+        let val = (try? RustFFI.invoke(
+            "layout.detail",
+            Req(rowCount: max(0, rowCount), tokenUsageVisible: tokenUsageVisible, secondaryQuotaVisible: secondaryQuotaVisible),
+            as: Double.self
+        )) ?? 0
+        return CGFloat(val)
     }
 
     public static func minimumResizableHeight(
         tokenUsageVisible: Bool = false,
         secondaryQuotaVisible: Bool = false
     ) -> CGFloat {
-        headerHeight(secondaryQuotaVisible: secondaryQuotaVisible) +
-            (tokenUsageVisible ? tokenBandReservedHeight : 0) +
-            footerHeight + rowTopGap + minimumRowViewportHeight
+        struct Req: Encodable {
+            let op = "minimumResizableHeight"
+            let tokenUsageVisible: Bool
+            let secondaryQuotaVisible: Bool
+        }
+        let val = (try? RustFFI.invoke(
+            "layout.detail",
+            Req(tokenUsageVisible: tokenUsageVisible, secondaryQuotaVisible: secondaryQuotaVisible),
+            as: Double.self
+        )) ?? 0
+        return CGFloat(val)
     }
 
     public static func contentHeight(
@@ -287,11 +241,18 @@ public enum QuotaDetailLayout {
         tokenUsageVisible: Bool = false,
         secondaryQuotaVisible: Bool = false
     ) -> CGFloat {
-        headerHeight(secondaryQuotaVisible: secondaryQuotaVisible) + rowTopGap + max(
-            defaultRowViewportHeight,
-            max(0, rowContentHeight)
-        ) +
-            (tokenUsageVisible ? tokenBandReservedHeight : 0) + footerHeight
+        struct Req: Encodable {
+            let op = "contentHeight"
+            let rowContentHeight: Double
+            let tokenUsageVisible: Bool
+            let secondaryQuotaVisible: Bool
+        }
+        let val = (try? RustFFI.invoke(
+            "layout.detail",
+            Req(rowContentHeight: Double(rowContentHeight), tokenUsageVisible: tokenUsageVisible, secondaryQuotaVisible: secondaryQuotaVisible),
+            as: Double.self
+        )) ?? 0
+        return CGFloat(val)
     }
 
     public static func frame(
@@ -318,63 +279,45 @@ public enum QuotaDetailLayout {
         secondaryQuotaVisible: Bool = false,
         requestedHeight: CGFloat? = nil
     ) -> CGRect {
-        let availableHeight = max(0, visibleFrame.height - screenMargin * 2)
-        let naturalHeight = contentHeight(
-            rowContentHeight: rowContentHeight,
-            tokenUsageVisible: tokenUsageVisible,
-            secondaryQuotaVisible: secondaryQuotaVisible
-        )
-        let maximumHeight = availableHeight
-        let minimumHeight = min(
-            maximumHeight,
-            minimumResizableHeight(
+        struct Req: Encodable {
+            let op = "frame"
+            let indicatorFrame: FFIRect
+            let rowContentHeight: Double
+            let visibleFrame: FFIRect
+            let tokenUsageVisible: Bool
+            let secondaryQuotaVisible: Bool
+            let requestedHeight: Double?
+        }
+        return (try? RustFFI.invoke(
+            "layout.detail",
+            Req(
+                indicatorFrame: FFIRect(indicatorFrame),
+                rowContentHeight: Double(rowContentHeight),
+                visibleFrame: FFIRect(visibleFrame),
                 tokenUsageVisible: tokenUsageVisible,
-                secondaryQuotaVisible: secondaryQuotaVisible
-            )
-        )
-        let desiredHeight = min(
-            maximumHeight,
-            max(minimumHeight, requestedHeight ?? naturalHeight)
-        )
-        let cardWidth = min(
-            width,
-            max(0, visibleFrame.width - screenMargin * 2)
-        )
-        return AttachedPanelLayout.frame(
-            indicatorFrame: indicatorFrame,
-            panelSize: CGSize(width: cardWidth, height: desiredHeight),
-            visibleFrame: visibleFrame,
-            screenMargin: screenMargin,
-            controlGap: controlGap
-        )
+                secondaryQuotaVisible: secondaryQuotaVisible,
+                requestedHeight: requestedHeight.map(Double.init)
+            ),
+            as: FFIRect.self
+        ))?.cgRect ?? .zero
     }
 
     public static func hoverBridgeFrame(
         indicatorFrame: CGRect,
         detailFrame: CGRect
     ) -> CGRect {
-        let minimumX = max(indicatorFrame.minX, detailFrame.minX)
-        let maximumX = min(indicatorFrame.maxX, detailFrame.maxX)
-        guard maximumX > minimumX else {
+        struct Req: Encodable {
+            let op = "hoverBridgeFrame"
+            let indicatorFrame: FFIRect
+            let detailFrame: FFIRect
+        }
+        guard let rect = try? RustFFI.invokeNullable(
+            "layout.detail",
+            Req(indicatorFrame: FFIRect(indicatorFrame), detailFrame: FFIRect(detailFrame)),
+            as: FFIRect.self
+        ) else {
             return .null
         }
-
-        if detailFrame.minY >= indicatorFrame.maxY {
-            return CGRect(
-                x: minimumX,
-                y: indicatorFrame.maxY,
-                width: maximumX - minimumX,
-                height: detailFrame.minY - indicatorFrame.maxY
-            )
-        }
-        if indicatorFrame.minY >= detailFrame.maxY {
-            return CGRect(
-                x: minimumX,
-                y: detailFrame.maxY,
-                width: maximumX - minimumX,
-                height: indicatorFrame.minY - detailFrame.maxY
-            )
-        }
-        return .null
+        return rect.cgRect
     }
 }

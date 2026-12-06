@@ -1,428 +1,110 @@
 import Foundation
 
 public struct QuotaLocalization: Sendable {
+    private struct LookupRequest: Encodable {
+        let language: String
+        let key: String
+        let minutes: Int64?
+        let percent: Int32?
+        let count: Int64?
+        let index: Int?
+        let hours: Int64?
+        let tokens: Int64?
+        let value: String?
+        let date: Date?
+        let tzOffsetSecs: Int32?
+    }
+
     public let language: CodexDisplayLanguage
 
     public init(language: CodexDisplayLanguage) {
         self.language = language
     }
 
-    public var locale: Locale {
-        switch language {
-        case .simplifiedChinese:
-            Locale(identifier: "zh_CN")
-        case .traditionalChinese:
-            Locale(identifier: "zh_TW")
-        case .english:
-            Locale(identifier: "en_US_POSIX")
-        }
+    private func lookup(
+        _ key: String,
+        minutes: Int64? = nil,
+        percent: Int32? = nil,
+        count: Int64? = nil,
+        index: Int? = nil,
+        hours: Int64? = nil,
+        tokens: Int64? = nil,
+        value: String? = nil,
+        date: Date? = nil,
+        tzOffsetSecs: Int32? = nil
+    ) -> String {
+        (try? RustFFI.invoke(
+            "localization.lookup",
+            LookupRequest(
+                language: language.ffiWireValue,
+                key: key,
+                minutes: minutes,
+                percent: percent,
+                count: count,
+                index: index,
+                hours: hours,
+                tokens: tokens,
+                value: value,
+                date: date,
+                tzOffsetSecs: tzOffsetSecs
+            ),
+            as: String.self
+        )) ?? ""
     }
 
-    public var title: String {
-        switch language {
-        case .simplifiedChinese: "Codex 剩余额度"
-        case .traditionalChinese: "Codex 剩餘額度"
-        case .english: "Codex quota"
-        }
-    }
-
-    public var plan: String {
-        switch language {
-        case .simplifiedChinese: "套餐"
-        case .traditionalChinese: "方案"
-        case .english: "Plan"
-        }
-    }
-
-    public var quotaWindow: String {
-        switch language {
-        case .simplifiedChinese: "额度周期"
-        case .traditionalChinese: "額度週期"
-        case .english: "Quota window"
-        }
-    }
-
-    public var primaryQuotaWindow: String {
-        switch language {
-        case .simplifiedChinese: "5 小时"
-        case .traditionalChinese: "5 小時"
-        case .english: "5 hours"
-        }
-    }
-
-    public var secondaryQuotaWindow: String {
-        switch language {
-        case .simplifiedChinese: "额度周期（7天）"
-        case .traditionalChinese: "額度週期（7天）"
-        case .english: "Quota window (7 days)"
-        }
-    }
-
-    public var secondaryQuotaWindowValue: String {
-        switch language {
-        case .simplifiedChinese: "7 天"
-        case .traditionalChinese: "7 天"
-        case .english: "7 days"
-        }
-    }
-
-    public var secondaryNextReset: String {
-        switch language {
-        case .simplifiedChinese: "下次重置（7天）"
-        case .traditionalChinese: "下次重設（7天）"
-        case .english: "Next reset (7 days)"
-        }
-    }
-
-    public var nextReset: String {
-        switch language {
-        case .simplifiedChinese: "下次重置"
-        case .traditionalChinese: "下次重設"
-        case .english: "Next reset"
-        }
-    }
-
-    public var primaryNextReset: String {
-        switch language {
-        case .simplifiedChinese: "下次重置（5小时）"
-        case .traditionalChinese: "下次重設（5小時）"
-        case .english: "Next reset (5 hours)"
-        }
-    }
-
-    public var resizeHeight: String {
-        switch language {
-        case .simplifiedChinese: "调整高度"
-        case .traditionalChinese: "調整高度"
-        case .english: "Adjust height"
-        }
-    }
-
-
-
-    public var settings: String {
-        switch language {
-        case .simplifiedChinese: "设置"
-        case .traditionalChinese: "設定"
-        case .english: "Settings"
-        }
-    }
-
-    public var lockDetailWindow: String {
-        switch language {
-        case .simplifiedChinese, .traditionalChinese: "固定浮窗"
-        case .english: "Keep popover open"
-        }
-    }
-
-    public var unlockDetailWindow: String {
-        switch language {
-        case .simplifiedChinese, .traditionalChinese: "取消固定浮窗"
-        case .english: "Stop keeping popover open"
-        }
-    }
-
-    public var checkForUpdates: String {
-        switch language {
-        case .simplifiedChinese: "检查更新"
-        case .traditionalChinese: "檢查更新"
-        case .english: "Check for Updates"
-        }
-    }
-
-    public var reloadCompanion: String {
-        switch language {
-        case .simplifiedChinese: "重新加载"
-        case .traditionalChinese: "重新載入"
-        case .english: "Reload"
-        }
-    }
-
-    public var quitCompanion: String {
-        switch language {
-        case .simplifiedChinese: "退出应用"
-        case .traditionalChinese: "結束應用程式"
-        case .english: "Quit App"
-        }
-    }
-
-
-
-
-
-
-
-    public var bankAvailable: String {
-        switch language {
-        case .simplifiedChinese: "Bank 可用重置"
-        case .traditionalChinese: "Bank 可用重設"
-        case .english: "Bank resets available"
-        }
-    }
-
-    public func bankExpiryLabel(_ index: Int) -> String {
-        switch language {
-        case .simplifiedChinese: "Bank \(index)到期时间"
-        case .traditionalChinese: "Bank \(index)到期時間"
-        case .english: "Bank \(index) expires"
-        }
-    }
-
-    public var bankDetails: String {
-        switch language {
-        case .simplifiedChinese: "Bank 明细"
-        case .traditionalChinese: "Bank 詳情"
-        case .english: "Bank details"
-        }
-    }
-
-    public var updated: String {
-        switch language {
-        case .simplifiedChinese: "数据更新"
-        case .traditionalChinese: "資料更新"
-        case .english: "Updated"
-        }
-    }
-
-    public var tokenUsageTitle: String {
-        switch language {
-        case .simplifiedChinese, .traditionalChinese: "Token 用量"
-        case .english: "Token usage"
-        }
-    }
-
-    public func remainingSummary(_ percent: Int) -> String {
-        switch language {
-        case .simplifiedChinese: "剩余 \(percent)%"
-        case .traditionalChinese: "剩餘 \(percent)%"
-        case .english: "Remaining \(percent)%"
-        }
-    }
-
-    public func tokenUsageTotal(_ tokens: String) -> String {
-        switch language {
-        case .simplifiedChinese: "本周期总计 \(tokens) tokens"
-        case .traditionalChinese: "本週期總計 \(tokens) tokens"
-        case .english: "Current period total \(tokens) tokens"
-        }
-    }
-
-    public var tokenUsageDelayNote: String {
-        switch language {
-        case .simplifiedChinese: "使用数据最多可能延迟 6 小时"
-        case .traditionalChinese: "使用資料最多可能延遲 6 小時"
-        case .english: "Usage data may be delayed by up to 6 hours"
-        }
-    }
-
-    public var tokenUsageUnavailable: String {
-        switch language {
-        case .simplifiedChinese: "本周期 Token 用量暂不可用"
-        case .traditionalChinese: "本週期 Token 用量暫不可用"
-        case .english: "Current-period token usage is unavailable"
-        }
-    }
-
+    public var locale: Locale { Locale(identifier: lookup("localeIdentifier")) }
+    public var title: String { lookup("title") }
+    public var plan: String { lookup("plan") }
+    public var quotaWindow: String { lookup("quotaWindow") }
+    public var primaryQuotaWindow: String { lookup("primaryQuotaWindow") }
+    public var secondaryQuotaWindow: String { lookup("secondaryQuotaWindow") }
+    public var secondaryQuotaWindowValue: String { lookup("secondaryQuotaWindowValue") }
+    public var secondaryNextReset: String { lookup("secondaryNextReset") }
+    public var nextReset: String { lookup("nextReset") }
+    public var primaryNextReset: String { lookup("primaryNextReset") }
+    public var resizeHeight: String { lookup("resizeHeight") }
+    public var settings: String { lookup("settings") }
+    public var lockDetailWindow: String { lookup("lockDetailWindow") }
+    public var unlockDetailWindow: String { lookup("unlockDetailWindow") }
+    public var checkForUpdates: String { lookup("checkForUpdates") }
+    public var reloadCompanion: String { lookup("reloadCompanion") }
+    public var quitCompanion: String { lookup("quitCompanion") }
+    public var bankAvailable: String { lookup("bankAvailable") }
+    public func bankExpiryLabel(_ index: Int) -> String { lookup("bankExpiryLabel", index: index) }
+    public var bankDetails: String { lookup("bankDetails") }
+    var partialBankExpiryNote: String { lookup("partialBankExpiryNote") }
+    public var updated: String { lookup("updated") }
+    public var tokenUsageTitle: String { lookup("tokenUsageTitle") }
+    public func remainingSummary(_ percent: Int) -> String { lookup("remainingSummary", percent: Int32(percent)) }
+    public func tokenUsageTotal(_ tokens: String) -> String { lookup("tokenUsageTotal", value: tokens) }
+    public var tokenUsageDelayNote: String { lookup("tokenUsageDelayNote") }
+    public var tokenUsageUnavailable: String { lookup("tokenUsageUnavailable") }
     public func tokenUsageDayLabel(_ date: Date, timeZone: TimeZone) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.timeZone = timeZone
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.dateFormat = language == .english ? "MMM d" : "M月d日"
-        return formatter.string(from: date)
+        lookup("tokenUsageDayLabel", date: date, tzOffsetSecs: timeZone.ffiOffsetSeconds(for: date))
     }
-
-    public func compactTokenCount(_ tokens: Int64) -> String {
-        let magnitude: (value: Double, suffix: String)
-        switch tokens {
-        case 1_000_000_000...:
-            magnitude = (Double(tokens) / 1_000_000_000, "B")
-        case 1_000_000...:
-            magnitude = (Double(tokens) / 1_000_000, "M")
-        case 1_000...:
-            magnitude = (Double(tokens) / 1_000, "K")
-        default:
-            return String(tokens)
-        }
-        let formatter = NumberFormatter()
-        formatter.locale = locale
-        formatter.numberStyle = .decimal
-        formatter.minimumFractionDigits = 0
-        formatter.maximumFractionDigits = 2
-        return "\(formatter.string(from: NSNumber(value: magnitude.value)) ?? String(magnitude.value))\(magnitude.suffix)"
-    }
-
-    public var tiboXTitle: String {
-        switch language {
-        case .simplifiedChinese: "Tibo 的 X 动态"
-        case .traditionalChinese: "Tibo 的 X 動態"
-        case .english: "Tibo on X"
-        }
-    }
-
-    public var tiboXAccessibilityLabel: String {
-        switch language {
-        case .simplifiedChinese: "在浏览器中打开 Tibo 的 X 主页"
-        case .traditionalChinese: "在瀏覽器中開啟 Tibo 的 X 主頁"
-        case .english: "Open Tibo's X profile in the browser"
-        }
-    }
-
-    public var noData: String {
-        switch language {
-        case .simplifiedChinese: "暂无数据"
-        case .traditionalChinese: "暫無資料"
-        case .english: "No data"
-        }
-    }
-
-    public var unlimited: String {
-        switch language {
-        case .simplifiedChinese: "无限"
-        case .traditionalChinese: "無限"
-        case .english: "Unlimited"
-        }
-    }
-
-    public var available: String {
-        switch language {
-        case .simplifiedChinese: "可用"
-        case .traditionalChinese: "可用"
-        case .english: "Available"
-        }
-    }
-
-    public var none: String {
-        switch language {
-        case .simplifiedChinese: "无"
-        case .traditionalChinese: "無"
-        case .english: "None"
-        }
-    }
-
-    public var noExpiry: String {
-        switch language {
-        case .simplifiedChinese: "未提供到期时间"
-        case .traditionalChinese: "未提供到期時間"
-        case .english: "No expiry provided"
-        }
-    }
-
-    public var used: String {
-        switch language {
-        case .simplifiedChinese: "已使用"
-        case .traditionalChinese: "已使用"
-        case .english: "Used"
-        }
-    }
-
-    public var expired: String {
-        switch language {
-        case .simplifiedChinese: "已过期"
-        case .traditionalChinese: "已過期"
-        case .english: "Expired"
-        }
-    }
-
-    public var justNow: String {
-        switch language {
-        case .simplifiedChinese: "刚刚"
-        case .traditionalChinese: "剛剛"
-        case .english: "Just now"
-        }
-    }
-
+    public func compactTokenCount(_ tokens: Int64) -> String { lookup("compactTokenCount", tokens: tokens) }
+    public var tiboXTitle: String { lookup("tiboXTitle") }
+    public var tiboXAccessibilityLabel: String { lookup("tiboXAccessibilityLabel") }
+    public var noData: String { lookup("noData") }
+    public var unlimited: String { lookup("unlimited") }
+    public var available: String { lookup("available") }
+    public var none: String { lookup("none") }
+    public var noExpiry: String { lookup("noExpiry") }
+    public var used: String { lookup("used") }
+    public var expired: String { lookup("expired") }
+    public var justNow: String { lookup("justNow") }
     public var detailDateFormat: String {
         language == .english ? "MMM d, HH:mm" : "M月d日 HH:mm"
     }
-
     public var resetTimestampDateFormat: String { "yyyy/MM/dd HH:mm" }
-
     public var fullIndicatorDateFormat: String {
-        detailDateFormat
+        language == .english ? "MMM d, HH:mm" : "M月d日 HH:mm"
     }
-
-    public var openingParenthesis: String {
-        language == .english ? " (" : "（"
-    }
-
-    public var closingParenthesis: String {
-        language == .english ? ")" : "）"
-    }
-
-    public var pastSuffix: String {
-        language == .english ? " ago" : "前"
-    }
-
-    public func bankCount(_ count: Int) -> String {
-        switch language {
-        case .simplifiedChinese, .traditionalChinese:
-            "\(count) 次"
-        case .english:
-            "\(count) \(count == 1 ? "reset" : "resets")"
-        }
-    }
-
-    public func period(minutes: Int) -> String {
-        if minutes.isMultiple(of: 1_440) {
-            return duration(
-                minutes / 1_440,
-                simplified: "天",
-                traditional: "天",
-                english: "day"
-            )
-        }
-        if minutes.isMultiple(of: 60) {
-            return duration(
-                minutes / 60,
-                simplified: "小时",
-                traditional: "小時",
-                english: "hour"
-            )
-        }
-        return duration(
-            minutes,
-            simplified: "分钟",
-            traditional: "分鐘",
-            english: "minute"
-        )
-    }
-
-    public func freshness(minutes: Int) -> String {
-        switch language {
-        case .simplifiedChinese:
-            "\(minutes) 分钟前"
-        case .traditionalChinese:
-            "\(minutes) 分鐘前"
-        case .english:
-            "\(minutes) \(minutes == 1 ? "minute" : "minutes") ago"
-        }
-    }
-
-    public func freshness(hours: Int) -> String {
-        switch language {
-        case .simplifiedChinese:
-            "\(hours) 小时前"
-        case .traditionalChinese:
-            "\(hours) 小時前"
-        case .english:
-            "\(hours) \(hours == 1 ? "hour" : "hours") ago"
-        }
-    }
-
-    private func duration(
-        _ value: Int,
-        simplified: String,
-        traditional: String,
-        english: String
-    ) -> String {
-        switch language {
-        case .simplifiedChinese:
-            "\(value) \(simplified)"
-        case .traditionalChinese:
-            "\(value) \(traditional)"
-        case .english:
-            "\(value) \(english)\(value == 1 ? "" : "s")"
-        }
-    }
+    public var openingParenthesis: String { lookup("openingParenthesis") }
+    public var closingParenthesis: String { lookup("closingParenthesis") }
+    public var pastSuffix: String { lookup("pastSuffix") }
+    public func bankCount(_ count: Int) -> String { lookup("bankCount", count: Int64(count)) }
+    public func period(minutes: Int) -> String { lookup("period", minutes: Int64(minutes)) }
+    public func freshness(minutes: Int) -> String { lookup("freshnessMinutes", minutes: Int64(minutes)) }
+    public func freshness(hours: Int) -> String { lookup("freshnessHours", hours: Int64(hours)) }
 }
