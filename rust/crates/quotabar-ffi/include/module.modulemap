@@ -1,0 +1,4 @@
+module CQuotaBarFFI {
+    header "quotabar_ffi.h"
+    export *
+}

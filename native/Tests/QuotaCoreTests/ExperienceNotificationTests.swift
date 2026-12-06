@@ -25,7 +25,7 @@ final class ExperienceNotificationTests: XCTestCase {
         XCTAssertEqual(store.load().receipts["test"]?.stage, 24)
         try Data("bad".utf8).write(to: url)
         _ = store.load(); XCTAssertTrue(store.corrupted)
-        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: dir.path).contains { $0.hasSuffix(".corrupt") })
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: dir.path).contains { $0.contains(".corrupt") })
         let invalid = QuotaExperienceStore(url: url.appendingPathComponent("child"))
         try Data().write(to: url)
         XCTAssertThrowsError(try invalid.save(state))

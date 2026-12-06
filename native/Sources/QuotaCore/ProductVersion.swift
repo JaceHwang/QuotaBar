@@ -1,41 +1,40 @@
 import Foundation
 
-/// Restricted, deterministic version identity shared by stable and beta updates.
+/// Restricted, deterministic version identity shared by stable and beta updates, backed by Rust `quotabar-model`.
 public struct ProductVersion: Comparable, Sendable, Equatable {
+    private struct ParseRequest: Encodable { let raw: String }
+    private struct ParseResponse: Decodable {
+        let major: Int
+        let minor: Int
+        let patch: Int
+        let betaNumber: Int?
+        let isBeta: Bool
+        let numericVersion: String
+    }
+    private struct CompareRequest: Encodable { let lhs: String; let rhs: String }
+
     public let major: Int
     public let minor: Int
     public let patch: Int
     public let beta: Int?
 
     public init(_ value: String) throws {
-        func invalid() -> CocoaError { CocoaError(.fileReadCorruptFile) }
-        guard value.utf8.count <= 128 else { throw invalid() }
-        let parts = value.components(separatedBy: "-beta.")
-        guard parts.count == 1 || parts.count == 2 else { throw invalid() }
-        let numbers = parts[0].split(separator: ".", omittingEmptySubsequences: false)
-        func number(_ value: Substring, maximum: Int, minimum: Int = 0) throws -> Int {
-            guard !value.isEmpty, value.utf8.allSatisfy({ (48...57).contains($0) }),
-                  (value.count == 1 || value.first != "0"), let n = Int(value),
-                  (minimum...maximum).contains(n) else { throw invalid() }
-            return n
+        do {
+            let parsed = try RustFFI.invoke("product.version.parse", ParseRequest(raw: value), as: ParseResponse.self)
+            major = parsed.major
+            minor = parsed.minor
+            patch = parsed.patch
+            beta = parsed.betaNumber
+        } catch {
+            throw CocoaError(.fileReadCorruptFile)
         }
-        guard numbers.count == 3 else { throw invalid() }
-        major = try number(numbers[0], maximum: 65_534)
-        minor = try number(numbers[1], maximum: 65_534)
-        patch = try number(numbers[2], maximum: 65_534)
-        beta = parts.count == 2 ? try number(Substring(parts[1]), maximum: 2_147_483_647, minimum: 1) : nil
     }
 
     public var isBeta: Bool { beta != nil }
     public var numericVersion: String { "\(major).\(minor).\(patch)" }
+    private var rawValue: String { beta.map { "\(numericVersion)-beta.\($0)" } ?? numericVersion }
 
     public static func < (lhs: ProductVersion, rhs: ProductVersion) -> Bool {
-        let a = [lhs.major, lhs.minor, lhs.patch], b = [rhs.major, rhs.minor, rhs.patch]
-        if a != b { return a.lexicographicallyPrecedes(b) }
-        switch (lhs.beta, rhs.beta) {
-        case let (a?, b?): return a < b
-        case (_?, nil): return true
-        default: return false
-        }
+        (try? RustFFI.invoke("product.version.compare", CompareRequest(lhs: lhs.rawValue, rhs: rhs.rawValue), as: Int32.self)) == -1
     }
 }
