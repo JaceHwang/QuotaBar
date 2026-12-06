@@ -3,6 +3,9 @@
 use std::fmt;
 use std::io;
 
+/// Windows `ERROR_ACCESS_DENIED` Win32 code.
+pub const WIN32_ERROR_ACCESS_DENIED: i32 = 5;
+
 /// Windows `ERROR_INVALID_HANDLE` Win32 code.
 pub const WIN32_ERROR_INVALID_HANDLE: i32 = 6;
 
@@ -14,6 +17,10 @@ pub const WIN32_ERROR_LOCK_VIOLATION: i32 = 33;
 
 /// Windows `ERROR_PARTIAL_COPY` Win32 code.
 pub const WIN32_ERROR_PARTIAL_COPY: i32 = 299;
+
+/// Windows HRESULT corresponding to `ERROR_ACCESS_DENIED` (`0x80070005`).
+#[allow(clippy::cast_possible_wrap)]
+pub const HRESULT_ACCESS_DENIED: i32 = 0x8007_0005_u32 as i32;
 
 /// Windows HRESULT corresponding to `ERROR_INVALID_HANDLE` (`0x80070006`).
 #[allow(clippy::cast_possible_wrap)]
@@ -124,14 +131,20 @@ impl UpdaterError {
             || matches!(self.os_error, Some(WIN32_ERROR_INVALID_HANDLE))
     }
 
-    /// Returns true if this error represents Windows sharing or lock violation.
+    /// Returns true if this error represents Windows sharing, lock, or transient
+    /// process-teardown access-denied contention during directory rename.
     #[must_use]
     pub const fn is_sharing_or_lock_violation(&self) -> bool {
         self.hresult == HRESULT_SHARING_VIOLATION
             || self.hresult == HRESULT_LOCK_VIOLATION
+            || self.hresult == HRESULT_ACCESS_DENIED
             || matches!(
                 self.os_error,
-                Some(WIN32_ERROR_SHARING_VIOLATION | WIN32_ERROR_LOCK_VIOLATION)
+                Some(
+                    WIN32_ERROR_SHARING_VIOLATION
+                        | WIN32_ERROR_LOCK_VIOLATION
+                        | WIN32_ERROR_ACCESS_DENIED
+                )
             )
     }
 

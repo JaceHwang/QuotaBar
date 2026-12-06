@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use quotabar_updater::channel::UpdateChannelStore;
 use quotabar_updater::error::{
-    HRESULT_INVALID_HANDLE, HRESULT_LOCK_VIOLATION, HRESULT_SHARING_VIOLATION, UpdaterError,
-    UpdaterResult, WIN32_ERROR_PARTIAL_COPY,
+    HRESULT_ACCESS_DENIED, HRESULT_INVALID_HANDLE, HRESULT_LOCK_VIOLATION,
+    HRESULT_SHARING_VIOLATION, UpdaterError, UpdaterResult, WIN32_ERROR_PARTIAL_COPY,
 };
 use quotabar_updater::file_ops::{
     FileOpsBackend, InstallationFileOperations, InstallationState, OsFileOpsBackend,
@@ -778,11 +778,11 @@ fn windows_sharing_violation_and_invalid_handle_compatibility() -> TestResult {
         move_fn: Box::new(move |from, to| {
             let mut n = attempts_clone.borrow_mut();
             *n += 1;
-            if *n <= 2 {
-                let hr = if *n == 1 {
-                    HRESULT_SHARING_VIOLATION
-                } else {
-                    HRESULT_LOCK_VIOLATION
+            if *n <= 3 {
+                let hr = match *n {
+                    1 => HRESULT_SHARING_VIOLATION,
+                    2 => HRESULT_LOCK_VIOLATION,
+                    _ => HRESULT_ACCESS_DENIED,
                 };
                 return Err(UpdaterError::with_hresult("transient lock", hr));
             }
@@ -793,8 +793,8 @@ fn windows_sharing_violation_and_invalid_handle_compatibility() -> TestResult {
         delays: Rc::clone(&delays),
     });
     transient.move_directory(&src, &dst, Path::new("unused"), Path::new("unused"))?;
-    assert_eq!(*attempts.borrow(), 3);
-    assert_eq!(delays.borrow().len(), 2);
+    assert_eq!(*attempts.borrow(), 4);
+    assert_eq!(delays.borrow().len(), 3);
     assert!(
         delays
             .borrow()
