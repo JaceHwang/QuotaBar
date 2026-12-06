@@ -10,6 +10,17 @@ description = "Trusted update feed verification and transactional in-app update 
 [dependencies]
 quotabar-model.workspace = true
 quotabar-store.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+zip.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[[bin]]
+name = "quotabar-setup"
+path = "src/setup_cli/main.rs"
 
 [lints]
 workspace = true

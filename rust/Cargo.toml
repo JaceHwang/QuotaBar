@@ -23,6 +23,21 @@ quotabar-policy = { path = "crates/quotabar-policy" }
 quotabar-store = { path = "crates/quotabar-store" }
 quotabar-runtime = { path = "crates/quotabar-runtime" }
 quotabar-updater = { path = "crates/quotabar-updater" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

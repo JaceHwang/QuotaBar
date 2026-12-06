@@ -13,14 +13,22 @@ def digest(path):
         for block in iter(lambda: f.read(1024 * 1024), b""): h.update(block)
     return h.hexdigest()
 
-def run(*args):
-    subprocess.run(args, cwd=ROOT, check=True)
+def run(*args, cwd=ROOT):
+    subprocess.run(args, cwd=cwd, check=True)
+
+def resolve_cargo(cargo_arg):
+    if shutil.which(cargo_arg):
+        return cargo_arg
+    for candidate in [pathlib.Path.home() / ".cargo" / "bin" / "cargo.exe", pathlib.Path.home() / ".cargo" / "bin" / "cargo"]:
+        if candidate.is_file():
+            return str(candidate)
+    return cargo_arg
 
 def source_snapshot():
     source = {}
-    for tree in [ROOT / "windows", ROOT / "contracts"]:
+    for tree, ignored in [(ROOT / "windows", {"bin", "obj"}), (ROOT / "contracts", set()), (ROOT / "rust", {"target"})]:
         for path in sorted(tree.rglob("*")):
-            if path.is_file() and not ({"bin", "obj"} & set(path.relative_to(tree).parts)):
+            if path.is_file() and path.name != ".DS_Store" and not (ignored & set(path.relative_to(tree).parts)):
                 source[str(path.relative_to(ROOT)).replace(os.sep, "/")] = digest(path)
     for path in [pathlib.Path(__file__), ROOT / "version.txt"]:
         source[str(path.relative_to(ROOT)).replace(os.sep, "/")] = digest(path)
@@ -29,6 +37,8 @@ def source_snapshot():
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--dotnet", default="dotnet")
+    parser.add_argument("--cargo", default="cargo")
+    parser.add_argument("--setup-binary", type=pathlib.Path)
     parser.add_argument("--runtime-archive", type=pathlib.Path)
     parser.add_argument("--output", type=pathlib.Path)
     parser.add_argument("--release-tag")
@@ -49,7 +59,22 @@ def main():
     run(args.dotnet, "run", "--project", "windows/QuotaBar.Core.Tests", "--configuration", "Release")
     options = ["--configuration", "Release", "--runtime", "win-x64", "--self-contained", "true", "-p:PublishTrimmed=false", "-p:PublishSingleFile=false", "-p:DebugType=None", "-p:DebugSymbols=false", "-p:Version=" + version]
     run(args.dotnet, "publish", "windows/QuotaBar.Windows", *options, "--output", str(package))
-    run(args.dotnet, "publish", "windows/QuotaBar.Setup", *options, "--output", str(package / "setup"))
+    setup_dir = package / "setup"
+    setup_dir.mkdir(parents=True, exist_ok=True)
+    if args.setup_binary is not None:
+        setup_binary = args.setup_binary.resolve()
+    else:
+        cargo = resolve_cargo(args.cargo)
+        rust_root = ROOT / "rust"
+        if os.name == "nt":
+            run(cargo, "build", "--locked", "--release", "--bin", "quotabar-setup", cwd=rust_root)
+            setup_binary = rust_root / "target" / "release" / "quotabar-setup.exe"
+        else:
+            run(cargo, "build", "--locked", "--release", "--target", "x86_64-pc-windows-msvc", "--bin", "quotabar-setup", cwd=rust_root)
+            setup_binary = rust_root / "target" / "x86_64-pc-windows-msvc" / "release" / "quotabar-setup.exe"
+    if not setup_binary.is_file():
+        raise RuntimeError("Rust quotabar-setup.exe build output missing: " + str(setup_binary))
+    shutil.copy2(setup_binary, setup_dir / "QuotaBar.Setup.exe")
     archive = args.runtime_archive
     if archive is None:
         archive = output / "runtime.zip"
@@ -86,6 +111,9 @@ def main():
         for path in sorted(package.rglob("*")):
             if path.is_file(): z.write(path, str(path.relative_to(output)).replace(os.sep, "/"))
     (output / "SHA256SUMS.txt").write_text(digest(bundle) + "  " + bundle.name + "\n", encoding="utf-8")
-    print("Windows candidate: " + str(bundle))
+    setup_size = (setup_dir / "QuotaBar.Setup.exe").stat().st_size
+    bundle_size = bundle.stat().st_size
+    print(f"Rust quotabar-setup.exe: {setup_size} B ({setup_size / (1024 * 1024):.2f} MiB)")
+    print(f"Windows candidate: {bundle} ({bundle_size} B, {bundle_size / (1024 * 1024):.2f} MiB)")
 
 if __name__ == "__main__": main()

@@ -1,8 +1,20 @@
-//! Trusted update feed verification and transactional install/rollback logic.
+//! Trusted update feed verification, package staging, and transactional install/rollback core.
 //!
-//! Subsequent phases migrate update feed decoding, SHA-256 package validation,
-//! and helper readiness handshake semantics here while preserving update
-//! protocol compatibility.
+//! All modules in this library crate are strictly safe (`unsafe_code = "deny"` inherited from the
+//! workspace) and cross-platform so every validation, staging, recovery, and update handshake
+//! path can be tested on both macOS and Windows.
+
+pub mod channel;
+pub mod error;
+pub mod file_ops;
+pub mod installer;
+pub mod legacy;
+pub mod package;
+pub mod pe_identity;
+pub mod staging;
+pub mod transaction;
+pub mod trusted;
+pub mod version;
 
 use quotabar_model::compat;
 use quotabar_store::UPDATE_CHANNEL_FILE;
