@@ -104,9 +104,15 @@ int main(int argc,char **argv) {
                 assert (directory/'rolledBack.json').exists() and not (store/'journal.json').exists()
             elif mode=='receipt-failure':
                 assert parent.wait(timeout=15)==0
-                time.sleep(4)
+                helper_real=os.path.realpath(str(helper))
+                end=time.monotonic()+25
+                while time.monotonic()<end:
+                    lines=subprocess.check_output(['ps','-axww','-o','command='],text=True).splitlines()
+                    if not any(os.path.realpath(line.split(' ',1)[0])==helper_real for line in lines):
+                        break
+                    time.sleep(.05)
                 assert not (directory/'rolledBack.json').exists(), 'committed update misreported as rollback after receipt write failed: '+(root/'helper.log').read_text()
-                assert plistlib.loads((target/'Contents/Info.plist').read_bytes())['CFBundleShortVersionString']=='2.0.0'
+                assert plistlib.loads((target/'Contents/Info.plist').read_bytes())['CFBundleShortVersionString']=='2.0.0', 'receipt-failure did not commit 2.0.0: '+(root/'helper.log').read_text()
                 lines=subprocess.check_output(['ps','-axww','-o','command='],text=True).splitlines()
                 assert sum(os.path.realpath(line.split(' ',1)[0])==str(target/'Contents/MacOS/CodexQuota') for line in lines)==1, 'receipt failure restarted an already running updated app'
             elif mode=='cancel':
