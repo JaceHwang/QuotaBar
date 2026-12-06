@@ -16,12 +16,10 @@ public struct AccountIdentity: Equatable, Sendable {
     }
 
     public var preferredName: String? {
-        let candidate = displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let candidate, !candidate.isEmpty {
-            return candidate
-        }
-        let address = email?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return address?.isEmpty == false ? address : nil
+        let candidates = [displayName, email]
+        return candidates
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
     }
 }
 
@@ -31,49 +29,35 @@ public enum AccountIdentityDecodingError: Error, Equatable, Sendable {
 }
 
 public enum AccountIdentityDecoder {
-    public static func decodeResponse(_ data: Data) throws -> AccountIdentity {
-        guard
-            let root = try JSONSerialization.jsonObject(with: data)
-                as? [String: Any],
-            let account = root["result"] as? [String: Any],
-            let accountObject = account["account"] as? [String: Any]
-        else {
-            throw AccountIdentityDecodingError.invalidJSON
-        }
+    private struct Request: Encodable { let rawJson: String }
+    struct WireIdentity: Decodable {
+        let displayName: String?
+        let email: String?
+        let avatarUrl: String?
 
-        let profile = accountObject["profile"] as? [String: Any] ?? [:]
-        let displayName = firstString(
-            in: accountObject,
-            keys: ["displayName", "display_name", "name"]
-        ) ?? firstString(
-            in: profile,
-            keys: ["displayName", "display_name", "name"]
-        )
-        let email = firstString(in: accountObject, keys: ["email"])
-            ?? firstString(in: profile, keys: ["email"])
-        let avatarString = firstString(
-            in: accountObject,
-            keys: ["avatarUrl", "avatarURL", "avatar_url", "imageUrl", "image_url"]
-        ) ?? firstString(
-            in: profile,
-            keys: ["avatarUrl", "avatarURL", "avatar_url", "imageUrl", "image_url"]
-        )
-        let avatarURL = avatarString.flatMap(URL.init(string:))
-
-        guard displayName != nil || email != nil || avatarURL != nil else {
-            throw AccountIdentityDecodingError.missingAccount
+        var swiftValue: AccountIdentity {
+            AccountIdentity(
+                displayName: displayName,
+                email: email,
+                avatarURL: avatarUrl.flatMap(URL.init(string:))
+            )
         }
-        return AccountIdentity(
-            displayName: displayName,
-            email: email,
-            avatarURL: avatarURL
-        )
     }
 
-    private static func firstString(
-        in object: [String: Any],
-        keys: [String]
-    ) -> String? {
-        keys.lazy.compactMap { object[$0] as? String }.first
+    public static func decodeResponse(_ data: Data) throws -> AccountIdentity {
+        guard let raw = String(data: data, encoding: .utf8) else {
+            throw AccountIdentityDecodingError.invalidJSON
+        }
+        do {
+            let wire = try RustFFI.invoke("decode.account_identity", Request(rawJson: raw), as: WireIdentity.self)
+            return wire.swiftValue
+        } catch let err as RustFFIError {
+            if err.code == "missing_account" {
+                throw AccountIdentityDecodingError.missingAccount
+            }
+            throw AccountIdentityDecodingError.invalidJSON
+        } catch {
+            throw AccountIdentityDecodingError.invalidJSON
+        }
     }
 }

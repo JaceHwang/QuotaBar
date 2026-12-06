@@ -2,10 +2,13 @@
 
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 use crate::time::{TimeZoneOffset, UtcTimestamp};
 
 /// Credit balance attached to an account rate-limit snapshot.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CreditBalance {
     /// Whether the account has credits available.
     pub has_credits: bool,
@@ -16,7 +19,8 @@ pub struct CreditBalance {
 }
 
 /// Individual Bank reset credit item.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BankResetCredit {
     /// Optional server-assigned credit identifier.
     pub id: Option<String>,
@@ -35,7 +39,8 @@ pub struct BankResetCredit {
 }
 
 /// Summary of read-only Bank reset credits.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BankResetSummary {
     /// Total count of available reset credits reported by the server.
     pub available_count: i64,
@@ -44,7 +49,8 @@ pub struct BankResetSummary {
 }
 
 /// Single quota window snapshot (e.g. primary 5-hour or secondary 7-day window).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct QuotaWindowSnapshot {
     /// Raw used percentage (`0.0..=100.0`).
     pub used_percent: f64,
@@ -57,7 +63,8 @@ pub struct QuotaWindowSnapshot {
 }
 
 /// Complete quota allowance snapshot decoded from app-server rate-limit payloads.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AllowanceSnapshot {
     /// Primary quota window.
     pub primary: QuotaWindowSnapshot,
@@ -200,7 +207,8 @@ impl fmt::Display for RateLimitDecodingError {
 impl std::error::Error for RateLimitDecodingError {}
 
 /// Availability state for daily token-usage statistics.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum TokenUsageAvailability {
     /// Token usage data is present and valid.
     Available,
@@ -211,7 +219,8 @@ pub enum TokenUsageAvailability {
 }
 
 /// Token usage count normalized to a local calendar day start.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TokenUsageDay {
     /// Midnight timestamp of the day in the active timezone.
     pub date: UtcTimestamp,
@@ -231,7 +240,8 @@ impl TokenUsageDay {
 }
 
 /// Optional summary statistics attached to token usage responses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TokenUsageSummary {
     /// Lifetime tokens across all periods.
     pub lifetime_tokens: Option<i64>,
@@ -246,7 +256,8 @@ pub struct TokenUsageSummary {
 }
 
 /// Complete decoded token-usage snapshot.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TokenUsageSnapshot {
     /// Timestamp when this snapshot was received.
     pub received_at: UtcTimestamp,
@@ -259,7 +270,8 @@ pub struct TokenUsageSnapshot {
 }
 
 /// Aggregated token usage for the current quota cycle.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TokenUsageCycle {
     /// Daily buckets spanning the current cycle.
     pub daily_buckets: Vec<TokenUsageDay>,
@@ -300,7 +312,8 @@ impl fmt::Display for TokenUsageDecodingError {
 impl std::error::Error for TokenUsageDecodingError {}
 
 /// Account display identity used in the detail footer.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AccountIdentity {
     /// Optional human display name.
     pub display_name: Option<String>,

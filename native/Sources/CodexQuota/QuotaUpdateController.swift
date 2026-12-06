@@ -35,7 +35,7 @@ final class QuotaUpdateController: NSObject {
     private var nextCheck: Date
     private var lastManual = Date.distantPast
     private var stopped = false
-    private let session: URLSession
+    private let session: URLSession?
     private var failures = 0
     private var cache: Data?
     private var etag: String?
@@ -67,8 +67,7 @@ final class QuotaUpdateController: NSObject {
         self.confirmBeta = confirmBeta ?? { step in Self.confirmBetaStep(step, text: text) }
         self.now = now; nextCheck = now().addingTimeInterval(10)
         self.defaults = defaults; self.version = version; self.text = text
-        let config = URLSessionConfiguration.ephemeral; config.timeoutIntervalForRequest = 15; config.timeoutIntervalForResource = 20
-        session = transport ?? URLSession(configuration: config)
+        session = transport
         super.init()
         installer.onChange = { [weak self] in self?.refreshView(); self?.onChange?() }
         installer.onReady = { NSApp.terminate(nil) }
@@ -85,7 +84,7 @@ final class QuotaUpdateController: NSObject {
         }
     }
     func waitForUpdateCleanup() async { await installer.waitForCleanup() }
-    func stop() { installer.cancel(); stopped = true; session.invalidateAndCancel(); timer?.invalidate(); timer = nil; request?.cancel(); notifyTask?.cancel() }
+    func stop() { installer.cancel(); stopped = true; session?.invalidateAndCancel(); timer?.invalidate(); timer = nil; request?.cancel(); notifyTask?.cancel() }
     func check(manual: Bool = false) {
         guard !stopped, request == nil else { return }
         let now = self.now()
@@ -100,26 +99,55 @@ final class QuotaUpdateController: NSObject {
                 if channel != channelGeneration && !stopped && auto { nextCheck = .distantPast; check() }
             }
             do {
-                var query = URLRequest(url: UpdateFeed.endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
-                if let etag { query.setValue(etag, forHTTPHeaderField: "If-None-Match") }
-                let (bytes, response) = try await session.bytes(for: query)
-                guard let http = response as? HTTPURLResponse, response.url?.absoluteString == UpdateFeed.endpoint.absoluteString else { throw URLError(.badServerResponse) }
-                var data = Data()
-                if http.statusCode == 304, let cache { data = cache }
-                else {
-                    guard http.statusCode == 200, response.expectedContentLength <= 262144 else { throw URLError(.badServerResponse) }
-                    for try await byte in bytes {
-                        try Task.checkCancellation()
-                        guard data.count < 262144 else { throw URLError(.dataLengthExceedsMaximum) }; data.append(byte)
-                    }
-                }
                 let os = ProcessInfo.processInfo.operatingSystemVersion
-                let selection = try UpdateFeed.select(in: data, platform: "macos-arm64", current: version, os: "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)", allowBeta: betaEffective)
+                let osVersion = "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"
+                let data: Data
+                let selection: UpdateFeed.Selection
+                let responseStatus: Int
+                let responseETag: String?
+                if let session {
+                    var query = URLRequest(url: UpdateFeed.endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+                    if let etag { query.setValue(etag, forHTTPHeaderField: "If-None-Match") }
+                    let (bytes, response) = try await session.bytes(for: query)
+                    guard let http = response as? HTTPURLResponse, response.url?.absoluteString == UpdateFeed.endpoint.absoluteString else { throw URLError(.badServerResponse) }
+                    var fetched = Data()
+                    if http.statusCode == 304, let cache { fetched = cache }
+                    else {
+                        guard http.statusCode == 200, response.expectedContentLength <= 262144 else { throw URLError(.badServerResponse) }
+                        for try await byte in bytes {
+                            try Task.checkCancellation()
+                            guard fetched.count < 262144 else { throw URLError(.dataLengthExceedsMaximum) }; fetched.append(byte)
+                        }
+                    }
+                    data = fetched
+                    selection = try UpdateFeed.select(in: data, platform: "macos-arm64", current: version, os: osVersion, allowBeta: betaEffective)
+                    responseStatus = http.statusCode
+                    responseETag = http.value(forHTTPHeaderField: "ETag")
+                } else {
+                    let currentETag = etag
+                    let currentCache = cache
+                    let currentVersion = version
+                    let currentBeta = betaEffective
+                    let fetched = try await Task.detached {
+                        try RustRestrictedHTTP.fetchUpdateFeed(
+                            etag: currentETag,
+                            cachedBody: currentCache,
+                            platform: "macos-arm64",
+                            currentVersion: currentVersion,
+                            osVersion: osVersion,
+                            allowBeta: currentBeta
+                        )
+                    }.value
+                    data = fetched.rawBody
+                    selection = fetched.selection
+                    responseStatus = fetched.status
+                    responseETag = fetched.etag
+                }
                 try Task.checkCancellation()
                 guard channel == channelGeneration else { return }
                 let release = selection.release
                 available = release; cache = data
-                if http.statusCode == 200 { etag = http.value(forHTTPHeaderField: "ETag") }
+                if responseStatus == 200 { etag = responseETag }
                 defaults.set(self.now(), forKey: "updates.lastSuccess"); failures = 0
                 nextCheck = self.now().addingTimeInterval(86400)
                 status = selection.betaError ? text("Could not check beta updates. Stable updates remain available.", "内测更新检查失败，正式更新仍可用。", "內測更新檢查失敗，正式更新仍可用。") : release == nil ? text("No newer release found", "未发现更新版本", "未發現更新版本") : text("Update available", "有新版本可用", "有新版本可用")

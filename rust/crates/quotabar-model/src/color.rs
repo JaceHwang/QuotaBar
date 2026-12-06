@@ -1,7 +1,10 @@
 //! HSB color scale and gradient stops for remaining quota percentages.
 
+use serde::{Deserialize, Serialize};
+
 /// HSB (hue, saturation, brightness) color components in normalized `0.0..=1.0` range.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct QuotaColorComponents {
     /// Hue (`0.0..=1.0`).
     pub hue: f64,
@@ -24,7 +27,8 @@ impl QuotaColorComponents {
 }
 
 /// Positioned stop in the quota progress bar gradient.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct QuotaGradientStop {
     /// Gradient stop position (`0.0..=1.0`).
     pub location: f64,

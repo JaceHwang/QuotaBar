@@ -1,6 +1,7 @@
 //! Standalone refresh lifecycle and bounded exponential backoff state machine.
 
 use quotabar_model::{RefreshPhase, UtcTimestamp};
+use serde::{Deserialize, Serialize};
 
 /// Normal background refresh interval in seconds after a successful quota read.
 pub const STEADY_REFRESH_INTERVAL_SECS: u64 = 60;
@@ -19,7 +20,8 @@ pub const fn allows_automatic_refresh(phase: RefreshPhase) -> bool {
 
 /// Pure refresh phase and exponential backoff state machine matching Swift `StandaloneState`
 /// and C# `RefreshState`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RefreshState {
     phase: RefreshPhase,
     last_success: Option<UtcTimestamp>,

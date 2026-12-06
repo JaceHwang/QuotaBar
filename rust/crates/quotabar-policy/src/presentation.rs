@@ -119,7 +119,8 @@ pub enum ExperienceNotificationKind {
 }
 
 /// Notification payload queued for bubble, system, or mobile presentation.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ExperienceNotification {
     /// Reminder generation (`"initial"` by default).
     pub reminder_generation: String,
@@ -245,7 +246,8 @@ impl ExperienceNotificationQueue {
 }
 
 /// Unread item returned by [`NotificationPresentationState::unread`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NotificationUnreadItem {
     /// Underlying notification snapshot.
     pub message: ExperienceNotification,

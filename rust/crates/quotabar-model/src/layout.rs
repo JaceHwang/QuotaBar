@@ -1,7 +1,10 @@
 //! Platform-independent geometric primitives and popover/bubble layout calculators.
 
+use serde::{Deserialize, Serialize};
+
 /// 2D point in floating-point logical coordinates.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Point {
     /// Horizontal coordinate.
     pub x: f64,
@@ -21,7 +24,8 @@ impl Point {
 }
 
 /// 2D size in floating-point logical units.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Size {
     /// Width.
     pub width: f64,
@@ -44,7 +48,8 @@ impl Size {
 }
 
 /// Axis-aligned rectangle in floating-point logical coordinates.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Rect {
     /// Origin X.
     pub x: f64,
@@ -258,7 +263,8 @@ impl NotificationBubbleLayout {
 }
 
 /// Sub-frames inside the detail card header.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct QuotaDetailHeaderFrames {
     /// Card title frame.
     pub title: Rect,
@@ -281,7 +287,8 @@ pub struct QuotaDetailHeaderFrames {
 }
 
 /// Sub-frames for the body sections of the detail card.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct QuotaDetailInformationFrames {
     /// Top divider below header.
     pub top_divider: Rect,

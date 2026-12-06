@@ -221,7 +221,8 @@ pub fn is_valid_guid(value: &str) -> bool {
 }
 
 /// Resolved product identity validated against release or development provenance metadata.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProductIdentity {
     /// Full version string (e.g. `1.7.0` or `1.7.1-beta.2`).
     pub version: String,

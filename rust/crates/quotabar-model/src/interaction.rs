@@ -1,7 +1,10 @@
 //! Pure detail-card hover/pin/lock interaction state machine and tray click gate.
 
+use serde::{Deserialize, Serialize};
+
 /// Pure interaction state controlling whether the quota detail popover is shown.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 #[allow(clippy::struct_excessive_bools)]
 pub struct QuotaDetailInteractionState {
     is_pinned: bool,

@@ -766,7 +766,8 @@ impl NotificationPolicy {
 }
 
 /// Legacy notification preference flags migrated once into [`NotificationPolicyPreferences`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 #[allow(clippy::struct_excessive_bools)]
 pub struct LegacyNotificationPreferences {
     /// Legacy desktop delivery mode.
@@ -832,7 +833,8 @@ impl NotificationPolicyMigration {
 /// Immutable-growth delivery eligibility snapshot for an individual notification event.
 ///
 /// Eligibility may shrink when preferences tighten, but never expands if a channel is enabled later.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NotificationDeliverySnapshot {
     /// Event category.
     pub category: NotificationCategory,

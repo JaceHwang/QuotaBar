@@ -19,12 +19,14 @@ version="$(cat "$repo_root/version.txt")"
 runtime_version="$("$runtime" --version)"
 [[ "$runtime_version" == 'codex-cli 0.144.1' ]] || { echo 'Expected validated codex-cli 0.144.1' >&2; exit 65; }
 [[ "$(uname -m)" == arm64 ]] || { echo 'Apple Silicon required' >&2; exit 65; }
+bash "$repo_root/scripts/build-rust-ffi.sh" release
 xcrun swift test --package-path "$package_root"
-xcrun swift build -c release --arch arm64 --package-path "$package_root"
+xcrun swift build -c release --arch arm64 --package-path "$package_root" -Xlinker -dead_strip
 bin="$(xcrun swift build -c release --arch arm64 --show-bin-path --package-path "$package_root")"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
 install -m 755 "$bin/CodexQuota" "$app/Contents/MacOS/CodexQuota"
 install -m 755 "$bin/QuotaBarUpdater" "$app/Contents/Helpers/QuotaBarUpdater"
+strip "$app/Contents/MacOS/CodexQuota" "$app/Contents/Helpers/QuotaBarUpdater"
 install -m 755 "$runtime" "$app/Contents/Helpers/codex"
 ditto "$bin/CodexQuota_CodexQuota.bundle" "$app/Contents/Resources/CodexQuota_CodexQuota.bundle"
 install -m 644 "$package_root/Sources/CodexQuota/Resources/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
@@ -43,10 +45,13 @@ import os
 release_tag=os.environ.get('CUS_RELEASE_TAG')
 provenance={'kind':'release' if release_tag else 'local-development-candidate','sourceCommit':subprocess.check_output(['git','-C',sys.argv[4],'rev-parse','HEAD'],text=True).strip(),'workingTreeDirty':bool(subprocess.check_output(['git','-C',sys.argv[4],'status','--porcelain','--untracked-files=no'],text=True).strip()),'version':sys.argv[2],'runtimeVersion':sys.argv[3],'runtimeSource':'https://github.com/openai/codex/releases/tag/rust-v0.144.1','runtimeUnsignedSha256':hashlib.sha256((app/'Contents/Helpers/codex').read_bytes()).hexdigest(),'releaseTag':release_tag}
 repo=pathlib.Path(sys.argv[4])
-paths=[repo/'version.txt',repo/'native/Package.swift',repo/'scripts/build-macos-standalone.sh',repo/'scripts/install-macos-standalone.py',repo/'scripts/test-macos-standalone-startup.py']
+paths=[repo/'version.txt',repo/'native/Package.swift',repo/'scripts/build-macos-standalone.sh',repo/'scripts/build-rust-ffi.sh',repo/'scripts/install-macos-standalone.py',repo/'scripts/test-macos-standalone-startup.py']
 for folder in ['Sources','Tests']:
  paths.extend((repo/'native'/folder).rglob('*'))
-source_hashes={str(p.relative_to(repo)):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(paths) if p.is_file()}
+for p in (repo/'rust').rglob('*'):
+ if p.is_file() and p.name != '.DS_Store' and 'target' not in p.relative_to(repo/'rust').parts:
+  paths.append(p)
+source_hashes={str(p.relative_to(repo)):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(paths) if p.is_file() and p.name != '.DS_Store'}
 source_snapshot=json.dumps(source_hashes,sort_keys=True,indent=2)+'\n'
 (app/'Contents/Resources/SOURCE-SNAPSHOT.json').write_text(source_snapshot)
 provenance['sourceSnapshotSha256']=hashlib.sha256(source_snapshot.encode()).hexdigest()

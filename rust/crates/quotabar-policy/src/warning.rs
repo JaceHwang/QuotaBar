@@ -104,7 +104,8 @@ impl QuotaWarningState {
 }
 
 /// Warning event emitted when quota crosses a low threshold or reaches exhaustion.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct QuotaWarningEvent {
     /// Warning category (`QuotaLow` or `QuotaExhausted`).
     pub category: NotificationCategory,

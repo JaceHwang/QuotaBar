@@ -4,6 +4,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -201,11 +202,14 @@ class DevelopmentSyncTests(unittest.TestCase):
         result = subprocess.run([BASH, str(project / "check-rust")], cwd=self.root,
                                 env=env, text=True, capture_output=True)
         self.assertEqual(result.returncode, 6, result.stderr)
-        self.assertEqual(self.calls(), [
+        expected = [
             "fmt --all -- --check",
             "clippy --workspace --all-targets -- -D warnings",
             "test --workspace",
-        ])
+        ]
+        if sys.platform == "darwin":
+            expected.append("build --locked -p quotabar-ffi")
+        self.assertEqual(self.calls(), expected)
 
 
 if __name__ == "__main__":

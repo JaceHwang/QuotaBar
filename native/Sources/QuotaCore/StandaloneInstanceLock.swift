@@ -1,16 +1,24 @@
+import CQuotaBarFFI
 import Foundation
-import Darwin
 
-public final class StandaloneInstanceLock {
-    private let descriptor: Int32
+public final class StandaloneInstanceLock: @unchecked Sendable {
+    private let handle: OpaquePointer
+
     public init(url: URL) throws {
-        let fd = Darwin.open(url.path, O_CREAT | O_RDWR, S_IRUSR | S_IWUSR)
-        guard fd >= 0 else { throw POSIXError(.EACCES) }
-        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
-            Darwin.close(fd)
+        var errorPtr: UnsafeMutablePointer<CChar>?
+        let raw = url.path.withCString { cPath in
+            quotabar_ffi_instance_lock_acquire(cPath, &errorPtr)
+        }
+        if let errorPtr {
+            quotabar_ffi_string_free(errorPtr)
+        }
+        guard let raw else {
             throw POSIXError(.EWOULDBLOCK)
         }
-        descriptor = fd
+        handle = raw
     }
-    deinit { flock(descriptor, LOCK_UN); Darwin.close(descriptor) }
+
+    deinit {
+        quotabar_ffi_instance_lock_free(handle)
+    }
 }

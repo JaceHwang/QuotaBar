@@ -1,5 +1,56 @@
 # 独立额度应用开发进度
 
+### 2026-12-06 方案 A Rust 重构 — Phase 3（Runtime 与 FFI 桥接，macOS AppKit 无感切核）
+
+在已合入 `main`（`63d7c47`，PR #98）的 Phase 2 之上，完成 Phase 3 核心交付：落地 `quotabar-runtime` 与手写稳定 C ABI `quotabar-ffi`，并将 macOS `QuotaCore` / `CodexQuota` 底层模型、策略、存储、运行时与受限 HTTPS 网络层平滑切换至 Rust 核心，保持 Swift + AppKit UI、用户数据目录（`CodexUsageSidebar`）、Bundle ID（`com.jace.codex-quota`）、偏好/消息历史/Bark JSON Schema 与 macOS Keychain 键名 100% 向后兼容；保持 `rust/rust-toolchain.toml` 固定为 Rust `1.100.1`，严格零 `tokio` 依赖，不修改产品版本或 `version.txt`。
+
+#### 1. 架构实现与向后兼容契约
+
+- **`crates/quotabar-runtime`（零 `tokio`，基于 `std::thread` + `std::sync::mpsc` + OS 原生 TLS）**：
+  - **`codex 0.144.1 app-server` stdio JSON-RPC 客户端与确定性协议状态机（`protocol.rs`、`client.rs`）**：完整对齐 `native/Sources/CodexQuota` 与 `windows/QuotaBar.Core` 的握手（`initialize` / `initialized`）、请求序号、并发读合并（`rateLimits` / `tokenUsage` / `account/read`）、流式通知增量合并（不回退更新鲜通知并排队后续重读）、登录/登出防串数据抑制、20s 请求超时探测与失败回调。
+  - **进程树生命周期管理与有界退避重启（`process_tree.rs`、`client.rs`）**：全部 `unsafe` 集中隔离于 `process_tree.rs` 并附 `// SAFETY:` 注释——Unix 使用 `setpgid(0, 0)` + `SIGTERM` → `SIGKILL` 进程组终止，Windows 使用 `CREATE_NO_WINDOW` + `CreateJobObjectW`（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`）与 `TerminateJobObject` 确保关闭/崩溃后零僵尸 `codex` 子进程；剥离 `OPENAI_API_KEY` / `CODEX_API_KEY`（除非显式覆写）并支持有界指数退避重连。
+  - **受限同步 HTTPS 适配器（`http.rs`）**：引入极简同步 `ureq 3`（`default-features = false, features = ["native-tls-no-default"]`，macOS 复用 `Security.framework` / Windows 复用 `SChannel`，零 `tokio`），严格执行禁止自动重定向（`max_redirects = 0`）、前置 `Content-Length` + 流式双层响应体字节上限、明确连接/读/总超时、零自动重试、默认仅允许 HTTPS（仅测试显式开启 loopback HTTP），并实现 `UpdateFeed`（ETag/304）、Bark 推送、GitHub Release 元数据与受信任重定向校验 + Range 断点续传/416 回退/SHA-256 校验下载。
+- **`crates/quotabar-ffi`（稳定手写 C ABI 静态库，零 UniFFI proc-macro 依赖）**：
+  - 导出 28 个稳定 C ABI 符号（`quotabar_ffi_abi_version`、`quotabar_ffi_string_free`、通用 JSON-DTO 调度 `quotabar_ffi_invoke` 及 `InstanceLock`、`DownloadCache`、`Protocol`、`RuntimeClient`（含 C 回调）、`WarningEngine`、`ExperienceEngine`、`PresentationState`、`MessageCenterStore`、`BarkDeliveryStore` 不透明句柄与显式释放函数）。
+  - 全部 `unsafe` 严格隔离于 `quotabar-ffi/src/abi.rs`，逐块标注 `// SAFETY:`，全入口防御空指针并通过 `std::panic::catch_unwind` 阻断 panic 跨 FFI 边界。
+  - 受检 C 头文件与模块映射位于 `rust/crates/quotabar-ffi/include/{quotabar_ffi.h,module.modulemap}` 并同步至 `native/Sources/CQuotaBarFFI/include/`，已接入 `scripts/validate-standalone-repo.py` 强制一致性校验。
+- **macOS AppKit 无感切核与重复 Swift 清理**：
+  - 新增 `scripts/build-rust-ffi.sh` 与 `native/Sources/CQuotaBarFFI/`，将 `native/Package.swift`、`scripts/build-macos-standalone.sh`（增加 `-Xlinker -dead_strip` 与打包前 `strip` 裁减静态库未引用符号）、`scripts/test-macos-in-app-update.py`、`.governance/project/check-rust` 及 `.github/workflows/publish-platform.yml` 完整接入 `libquotabar_ffi.a` 构建与链接。
+  - 新增 `native/Sources/QuotaCore/RustFFIBridge.swift`（284 行）作为薄 FFI 桥接层；将 `QuotaCore` 41 个文件中的重复业务实现（模型解码、三语本地化、格式化、颜色/布局/交互计算、预警/体验/消息中心/通知矩阵/更新源/受信任发布策略、本地持久化与单实例锁、JSON-RPC 与 `AppServerClient` 子进程管理，以及 `CodexQuota` 中 `BarkPushClient` / `QuotaUpdateController` 生产网络请求）平滑切换至 `quotabar-ffi`，净清理重复 Swift 业务逻辑 `3,189` 行（43 文件合计 `+2,482 / -3,189`，`native/Sources/**/*.swift` 总行数由基线 `11,975` 降至 `11,552`；例如 `QuotaLocalization.swift` 由 428 行精简至 110 行，`JSONRPC.swift` 删除 `ProcessLineTransport`）。
+  - 保持全部既有 `QuotaCoreTests` + `CodexQuotaTests` 接口与测试夹具完整覆盖，并新增 `RustFFIBridgeTests`（3 项），同时修正 `quotabar-model` 中 IEEE-754 `i64::MAX as f64` 精度溢出边界。
+
+#### 2. macOS 切核前后体积、冷启动与内存实测对比（2026-12-06，Apple M4 Pro / macOS 27.0）
+
+| 指标 | Phase 0 基线（`de41c68` / `v1.7.0`） | Phase 3 切核实测（`-dead_strip` + `strip`） | 变化说明 |
+| --- | --- | --- | --- |
+| `CodexQuota` 主程序体积（签名后） | `3,937,192 B`（`3.75 MiB`） | `5,236,128 B`（`4.99 MiB`） | `+1.24 MiB`（静态链接完整 Rust 核心 + `ureq`/TLS；未 `strip` 前为 `9.93 MiB`，经 `strip` 削减 `50%`） |
+| `QuotaBarUpdater` 更新助手体积（签名后） | `2,222,880 B`（`2.12 MiB`） | `4,202,128 B`（`4.01 MiB`） | `+1.89 MiB`（当前仍通过 `QuotaCore` 链接 `libquotabar_ffi.a`） |
+| `CodexQuota_CodexQuota.bundle` 资源包 | `7,064 KiB`（`6.90 MiB`） | `7,064 KiB`（`6.90 MiB`） | `0 B`（无变化） |
+| `QuotaBar.app` 展开包总体积 | `267,448 KiB`（`261.2 MiB`） | `270,648 KiB`（`264.3 MiB`） | `+3.1 MiB`（`+1.2%`，内嵌 `Helpers/codex` 仍占 `246.9 MiB`） |
+| macOS 独立安装映像（`.dmg`） | `117,693,711 B`（`112.2 MiB`，`v1.7.0`） | `119,543,646 B`（`114.0 MiB`） | `+1.76 MiB`（`+1.57%`） |
+| 隔离冷启动：首次写入 `standalone-state.txt`（3 次中位数） | `2.946s`（`3.121 / 2.946 / 2.877s`） | `3.084s`（`2.211 / 3.503 / 3.084s`） | `+0.138s`（与 ad-hoc 签名首次启动抖动持平） |
+| 隔离冷启动：至 `phase=needsLogin`（含 Rust `codex app-server` 握手，3 次中位数） | `3.030s`（`3.416 / 3.030 / 2.974s`） | `3.172s`（`2.301 / 3.604 / 3.172s`） | `+0.142s`（握手增量 `0.088–0.101s` 与基线 `0.084–0.097s` 一致） |
+| 冷启动即时 RSS：`CodexQuota`（`needsLogin + 0.5s`，3 次中位数） | `137.6 MiB`（`140,944 / 146,192 / 133,712 KiB`） | `146.5 MiB`（`150,576 / 149,984 / 145,600 KiB`） | `+8.9 MiB`（Rust 线程与 FFI 常驻工作集） |
+| 冷启动即时 RSS：`codex` 子进程（3 次中位数） | `48.2 MiB`（`49,264 / 49,392 / 49,456 KiB`） | `48.4 MiB`（`49,616 / 49,568 / 49,504 KiB`） | `+0.2 MiB`（基本持平） |
+
+#### 3. 验证状态与 Phase 4 衔接说明
+
+- **已完成（本机 macOS）**：
+  - `./governance doctor`（`hooks=active`）；
+  - `./.governance/project/check-rust`（`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 共 **81 项** Rust 测试零告警全通：`quotabar-model` 17 项、`quotabar-policy` 24 项含 12 组契约夹具、`quotabar-store` 9 项、`quotabar-runtime` 13 项含假 `codex app-server` stdio 握手/退避重启/强杀与回环受限 HTTP 安全测试、`quotabar-updater` 11 项、`quotabar-ffi` 6 项含头文件符号校验/空指针防御/C 回调运行、`quotabar-win` 1 项）；
+  - `./.governance/project/check-fast` 全通（含 `validate-standalone-repo.py` 新增 C ABI 头文件同步校验、`test-development-sync.py` 16 项及全部脚本测试）；
+  - macOS 全量 Swift 测试 **415 项**全通（`QuotaCoreTests` 223 项 + `CodexQuotaTests` 192 项，0 失败）；
+  - `scripts/test-macos-standalone-install.py`（14 项）、`scripts/test-macos-startup-cleanup.py`（3 项）、`tests/test-signing-identity.sh`、`/usr/bin/python3 scripts/test-macos-in-app-update.py`（15 个更新事务场景）全通；
+  - `scripts/build-macos-standalone.sh` Release 候选构建、深层签名校验、`scripts/test-macos-standalone-startup.py`（独立包隔离启动 + 官方 `codex-cli 0.144.1` 握手 + 优雅退出）与 DMG 校验全通；
+  - 本机无 `.NET 10 SDK`，Windows 原生 Rust/Job Object/SChannel 编译与 `.NET 10` 全套验证交由 GitHub 双端 CI 执行。
+- **Phase 4（`quotabar-win` 原生 Win32 UI 重写与 `.NET` 下线）前置注意事项**：
+  1. `quotabar-runtime` 的 Windows Job Object（`process_tree.rs`）与 `ureq` + `SChannel`（`http.rs`）已就位，Phase 4 的 `quotabar-win` 可直接以 Rust crate 形式零 FFI 开销消费 `quotabar-model` / `quotabar-policy` / `quotabar-store` / `quotabar-runtime`；
+  2. macOS 端 `QuotaBarUpdater` 当前仍依赖 `QuotaCore`（进而静态链接完整 `libquotabar_ffi.a`）；若后续希望进一步压缩 `QuotaBarUpdater`（`4.01 MiB`）与 `CodexQuota`（`4.99 MiB`）体积，可在 Phase 5 将 `quotabar-ffi` 按 feature 拆分或让 `QuotaBarUpdater` 直接复用 `quotabar-updater`；
+  3. 本机 macOS 27 下使用 Homebrew/Miniconda Python 3.13 运行 `test-macos-in-app-update.py` 的 `interrupted` 模式时，`shutil.copytree` 跨 `.app` 复制 `com.apple.provenance` xattr 可能触发 macOS App Management `EPERM`，系统 `/usr/bin/python3` 及 CI 环境无此问题；
+  4. 本机未运行真实已登录 OAuth 账号实机刷新验证（避免触碰真实用户凭据），也不以 CI 结果替代 Windows 11 物理设备实机验收。
+- **待完成**：推送分支 `codex/feat/rust-runtime-ffi-phase3`、开启 PR 并盯至 GitHub macOS & Windows 双端 CI + Governance 8/8 绿灯就绪，待审阅合入后启动 Phase 4。
+- **看板限制说明**：当前仓库不含 `.project-board/board.md` 且本会话未提供进度看板工具，已直接在本路线图记录状态与证据，未手工生成看板文件。
+
 ### 2026-12-06 方案 A Rust 重构 — Phase 2（核心纯逻辑与持久化 Rust 化）
 
 在已合入 `main`（`0adfe04`，PR #97）的 Phase 1 之上，完成 Phase 2 核心交付：将领域模型、纯业务策略引擎与向后兼容本地持久化完整迁移至 Rust（`quotabar-model`、`quotabar-policy`、`quotabar-store`），保持 `rust/rust-toolchain.toml` 固定为 Rust `1.100.1`、零新增第三方依赖（复用 `serde` / `serde_json` / `sha2`，严禁 `tokio`）、三个核心 crate 全量零 `unsafe`（`unsafe_code = "deny"`），不修改产品版本或 `version.txt`，不破坏既有 macOS Swift 与 Windows `.NET 10` 代码与契约。

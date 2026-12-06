@@ -26,21 +26,51 @@ final class JSONRPCTests: XCTestCase {
         XCTAssertEqual(lines, [#"{"id":1}"#, #"{"id":2}"#])
     }
 
-    func testProcessTransportAppliesEnvironmentOverrides() async throws {
-        let transport = ProcessLineTransport(
-            executableURL: URL(fileURLWithPath: "/bin/sh"),
-            arguments: [
-                "-c",
-                #"printf 'CODEX_HOME=%s\n' "$CODEX_HOME"; read input"#,
-            ],
-            environmentOverrides: ["CODEX_HOME": "/tmp/plugin-codex-home"]
+    func testRustRuntimeAppliesEnvironmentOverrides() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let envCapture = dir.appendingPathComponent("captured-env.txt")
+        let script = dir.appendingPathComponent("fake-codex.sh")
+        let body = """
+        #!/bin/sh
+        printf 'CODEX_HOME=%s\\n' "$CODEX_HOME" > "\(envCapture.path)"
+        while IFS= read -r line; do
+          case "$line" in
+            *'"method":"initialize"'*)
+              printf '{"id":1,"result":{"serverInfo":{"name":"fake"}}}\\n'
+              ;;
+            *'"method":"account/rateLimits/read"'*)
+              printf '{"id":2,"result":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":12,"resetsAt":1785628824}}}}\\n'
+              ;;
+          esac
+        done
+        """
+        try body.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+
+        let client = AppServerClient(
+            executableURL: script,
+            arguments: [],
+            environmentOverrides: ["CODEX_HOME": "/tmp/plugin-codex-home"],
+            restartDelaysNanoseconds: []
         )
+        let firstSnapshot = Task<AllowanceSnapshot?, Never> {
+            for await snap in client.snapshots {
+                return snap
+            }
+            return nil
+        }
 
-        try await transport.start()
-        var iterator = transport.lines.makeAsyncIterator()
-        let line = await iterator.next()
-        await transport.stop()
+        try await client.start()
+        let snapshot = await firstSnapshot.value
+        await client.stop()
 
-        XCTAssertEqual(line, "CODEX_HOME=/tmp/plugin-codex-home")
+        XCTAssertEqual(snapshot?.remainingPercent, 88)
+        XCTAssertEqual(
+            try String(contentsOf: envCapture, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+            "CODEX_HOME=/tmp/plugin-codex-home"
+        )
     }
 }

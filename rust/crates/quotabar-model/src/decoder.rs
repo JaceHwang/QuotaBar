@@ -350,7 +350,9 @@ fn strict_non_negative_i64(value: Option<&Value>) -> Option<i64> {
         return i64::try_from(u).ok();
     }
     let f = num.as_f64()?;
-    if !f.is_finite() || f < 0.0 || f > (i64::MAX as f64) || f.fract() != 0.0 {
+    // `i64::MAX as f64` rounds up to `2^63` (`9223372036854775808.0`), so `>=`
+    // rejects `2^63` and every larger value without clamping.
+    if !f.is_finite() || f < 0.0 || f >= (i64::MAX as f64) || f.fract() != 0.0 {
         return None;
     }
     Some(f as i64)

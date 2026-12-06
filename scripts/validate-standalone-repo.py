@@ -21,6 +21,11 @@ for p in (root/'windows').rglob('*.cs'):
         assert forbidden not in text,(str(p.relative_to(root)),forbidden)
 for name in ['rust/Cargo.toml','rust/rust-toolchain.toml',*[f'rust/crates/{crate}/Cargo.toml' for crate in ('quotabar-model','quotabar-policy','quotabar-store','quotabar-runtime','quotabar-updater','quotabar-ffi','quotabar-win')]]:
     assert (root/name).is_file(),name
+for header_name in ('quotabar_ffi.h', 'module.modulemap'):
+    rust_header = root/'rust/crates/quotabar-ffi/include'/header_name
+    swift_header = root/'native/Sources/CQuotaBarFFI/include'/header_name
+    assert rust_header.is_file() and swift_header.is_file(), header_name
+    assert rust_header.read_bytes() == swift_header.read_bytes(), f'CQuotaBarFFI {header_name} drifted from rust/crates/quotabar-ffi/include'
 for p in (root/'rust/crates').rglob('*.rs'):
     text=p.read_text()
     for forbidden in ['AXUIElement', 'AXIsProcessTrusted', 'CGWindowListCopyWindowInfo', 'UIAutomationClient', 'AutomationElement.FromHandle', 'FindWindow("Codex"']:

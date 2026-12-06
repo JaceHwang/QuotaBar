@@ -51,7 +51,7 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Setup Rust toolchain
-        if: inputs.platform == 'windows-x64'
+        if: inputs.platform == 'macos-arm64' || inputs.platform == 'windows-x64'
         working-directory: rust
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
