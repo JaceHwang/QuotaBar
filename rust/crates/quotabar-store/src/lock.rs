@@ -14,7 +14,8 @@ use crate::error::{StoreError, StoreResult};
 #[derive(Debug)]
 pub struct SingleInstanceLock {
     path: PathBuf,
-    _file: File,
+    #[cfg_attr(windows, allow(dead_code))]
+    file: File,
 }
 
 impl SingleInstanceLock {
@@ -58,7 +59,7 @@ impl SingleInstanceLock {
 
         Ok(Self {
             path: path.to_path_buf(),
-            _file: file,
+            file,
         })
     }
 
@@ -66,6 +67,16 @@ impl SingleInstanceLock {
     #[must_use]
     pub fn path(&self) -> &Path {
         &self.path
+    }
+}
+
+#[cfg(not(windows))]
+impl Drop for SingleInstanceLock {
+    fn drop(&mut self) {
+        // Explicitly release the kernel flock on the open file description before closing the
+        // descriptor so a concurrent `fork()` before `exec()` on another thread cannot keep the
+        // lock held briefly after this handle is dropped.
+        let _ = self.file.unlock();
     }
 }
 
