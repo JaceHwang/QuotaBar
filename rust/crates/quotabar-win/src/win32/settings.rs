@@ -364,31 +364,7 @@ impl SettingsWindow {
                     .push(add_label(parent, &quota_line, cx, 138, cw, 24, font_body));
 
                 let mut bx = cx;
-                if !vm.signed_in {
-                    let b = add_button(
-                        parent,
-                        copy.text("Sign in", "登录", "登入"),
-                        bx,
-                        178,
-                        100,
-                        32,
-                        ID_ACC_LOGIN,
-                        font_body,
-                    );
-                    st.controls.push(b);
-                    bx += 110;
-                    let c = add_button(
-                        parent,
-                        copy.text("Cancel", "取消", "取消"),
-                        bx,
-                        178,
-                        90,
-                        32,
-                        ID_ACC_CANCEL,
-                        font_body,
-                    );
-                    st.controls.push(c);
-                } else {
+                if vm.signed_in {
                     let r = add_button(
                         parent,
                         copy.text("Refresh", "刷新", "重新整理"),
@@ -424,6 +400,30 @@ impl SettingsWindow {
                         font_body,
                     );
                     st.controls.push(lo);
+                } else {
+                    let b = add_button(
+                        parent,
+                        copy.text("Sign in", "登录", "登入"),
+                        bx,
+                        178,
+                        100,
+                        32,
+                        ID_ACC_LOGIN,
+                        font_body,
+                    );
+                    st.controls.push(b);
+                    bx += 110;
+                    let c = add_button(
+                        parent,
+                        copy.text("Cancel", "取消", "取消"),
+                        bx,
+                        178,
+                        90,
+                        32,
+                        ID_ACC_CANCEL,
+                        font_body,
+                    );
+                    st.controls.push(c);
                 }
 
                 st.controls.push(add_label(
@@ -1100,19 +1100,7 @@ impl SettingsWindow {
                     vm.automatic_updates,
                     font_body,
                 ));
-                if !vm.policy_active {
-                    st.controls.push(add_checkbox(
-                        parent,
-                        copy.text("Update reminders", "更新提醒", "更新提醒"),
-                        cx,
-                        120,
-                        300,
-                        24,
-                        ID_UPD_REMINDERS,
-                        vm.update_reminders,
-                        font_body,
-                    ));
-                } else {
+                if vm.policy_active {
                     st.controls.push(add_label(
                         parent,
                         copy.text(
@@ -1124,6 +1112,18 @@ impl SettingsWindow {
                         122,
                         cw,
                         22,
+                        font_body,
+                    ));
+                } else {
+                    st.controls.push(add_checkbox(
+                        parent,
+                        copy.text("Update reminders", "更新提醒", "更新提醒"),
+                        cx,
+                        120,
+                        300,
+                        24,
+                        ID_UPD_REMINDERS,
+                        vm.update_reminders,
                         font_body,
                     ));
                 }
@@ -1538,7 +1538,7 @@ fn add_trackbar(parent: HWND, x: i32, y: i32, w: i32, h: i32, id: isize, value: 
         null_mut(),
     );
     if !ctl.is_null() {
-        let range = (100_isize << 16) | 0;
+        let range = 100_isize << 16;
         // SAFETY: Setting trackbar range 0..=100.
         unsafe { SendMessageW(ctl, TBM_SETRANGE, 1, range) };
         // SAFETY: Setting trackbar initial thumb position.
@@ -1569,7 +1569,7 @@ fn add_progress(parent: HWND, x: i32, y: i32, w: i32, h: i32, value: u32) -> HWN
         null_mut(),
     );
     if !ctl.is_null() {
-        let range = (100_isize << 16) | 0;
+        let range = 100_isize << 16;
         // SAFETY: Setting progress bar range 0..=100.
         unsafe { SendMessageW(ctl, PBM_SETRANGE, 0, range) };
         // SAFETY: Setting progress bar current value.
@@ -1660,7 +1660,7 @@ fn is_checked(hwnd: HWND) -> bool {
     }
     // SAFETY: Querying checkbox state on an owned button control.
     let state = unsafe { SendMessageW(hwnd, BM_GETCHECK, 0, 0) };
-    state == (BST_CHECKED as isize)
+    state == isize::try_from(BST_CHECKED).unwrap_or(1)
 }
 
 fn parse_csv_ints(raw: &str) -> Vec<i32> {
@@ -1753,7 +1753,7 @@ unsafe extern "system" fn settings_wnd_proc(
             if state.syncing {
                 return 0;
             }
-            let id = (wparam & 0xFFFF) as isize;
+            let id = isize::try_from(wparam & 0xFFFF).unwrap_or(0);
             let notify_code = u32::try_from((wparam >> 16) & 0xFFFF).unwrap_or(0);
             let ctl_hwnd = lparam as HWND;
 

@@ -209,11 +209,11 @@ impl DetailWindow {
         #[allow(clippy::cast_possible_truncation)]
         let (pos_x, pos_y) = (clamped.x.round() as i32, clamped.y.round() as i32);
 
-        let scroll_offset = if !self.state_ptr.is_null() {
+        let scroll_offset = if self.state_ptr.is_null() {
+            0
+        } else {
             // SAFETY: Reading UI-thread scroll state.
             unsafe { (*self.state_ptr).scroll_offset_px }
-        } else {
-            0
         };
 
         if let Some(mut surface) = LayeredSurface::new(width_px, height_px) {
@@ -444,11 +444,15 @@ fn paint_detail_surface(
     );
 
     let Some(content) = &state.content else {
-        // SAFETY: Deleting temporary fonts.
+        // SAFETY: Deleting temporary title font.
         unsafe { DeleteObject(font_title) };
+        // SAFETY: Deleting temporary percentage font.
         unsafe { DeleteObject(font_pct) };
+        // SAFETY: Deleting temporary label font.
         unsafe { DeleteObject(font_label) };
+        // SAFETY: Deleting temporary body font.
         unsafe { DeleteObject(font_body) };
+        // SAFETY: Deleting temporary small font.
         unsafe { DeleteObject(font_small) };
         return DetailPaintLayout {
             lock_btn,
@@ -723,11 +727,15 @@ fn paint_detail_surface(
         DT_CENTER | DT_VCENTER | DT_SINGLELINE,
     );
 
-    // SAFETY: Deleting temporary GDI fonts created above.
+    // SAFETY: Deleting temporary title font created above.
     unsafe { DeleteObject(font_title) };
+    // SAFETY: Deleting temporary percentage font created above.
     unsafe { DeleteObject(font_pct) };
+    // SAFETY: Deleting temporary label font created above.
     unsafe { DeleteObject(font_label) };
+    // SAFETY: Deleting temporary body font created above.
     unsafe { DeleteObject(font_body) };
+    // SAFETY: Deleting temporary small font created above.
     unsafe { DeleteObject(font_small) };
 
     DetailPaintLayout {
@@ -757,7 +765,9 @@ unsafe extern "system" fn detail_wnd_proc(
 
     match msg {
         WM_LBUTTONDOWN => {
+            #[allow(clippy::cast_possible_truncation)]
             let px = i32::from((lparam & 0xFFFF) as i16);
+            #[allow(clippy::cast_possible_truncation)]
             let py = i32::from(((lparam >> 16) & 0xFFFF) as i16);
             if state.lock_btn.contains(px, py) {
                 let _ = state.tx.send(AppCommand::ToggleDetailLock);
@@ -802,6 +812,7 @@ unsafe extern "system" fn detail_wnd_proc(
             0
         }
         WM_MOUSEWHEEL => {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
             let delta = i32::from(((wparam >> 16) & 0xFFFF) as i16);
             let step = if delta > 0 { -28 } else { 28 };
             state.scroll_offset_px = (state.scroll_offset_px + step).clamp(0, state.max_scroll_px);
@@ -825,6 +836,7 @@ unsafe extern "system" fn outside_mouse_hook(code: i32, wparam: WPARAM, lparam: 
             let info = unsafe { *(lparam as *const MSLLHOOKSTRUCT) };
             let target = HOOK_TARGET_HWND.load(Ordering::SeqCst) as HWND;
             if !target.is_null() {
+                #[allow(clippy::cast_sign_loss)]
                 let packed = ((info.pt.y as u32) << 16) | ((info.pt.x as u32) & 0xFFFF);
                 // SAFETY: Posting non-blocking notification to our controller HWND.
                 let _ = unsafe { PostMessageW(target, WM_OUTSIDE_MOUSE_DOWN, packed as WPARAM, 0) };

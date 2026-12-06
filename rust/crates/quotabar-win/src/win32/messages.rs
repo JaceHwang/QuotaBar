@@ -83,6 +83,7 @@ pub struct MessageCenterWindow {
 impl MessageCenterWindow {
     /// Creates the hidden Message Center window with virtual `LVS_OWNERDATA` list view.
     #[must_use]
+    #[allow(clippy::too_many_lines)]
     pub fn new(tx: mpsc::Sender<AppCommand>) -> Self {
         let hinst = current_hinstance();
         let class_name = to_wide(MESSAGES_CLASS);
@@ -234,7 +235,7 @@ impl MessageCenterWindow {
                     hwnd_list,
                     LVM_SETEXTENDEDLISTVIEWSTYLE,
                     ex_style as WPARAM,
-                    ex_style as LPARAM,
+                    isize::try_from(ex_style).unwrap_or(0),
                 )
             };
             insert_column(hwnd_list, 0, "", 32);
@@ -292,7 +293,7 @@ impl MessageCenterWindow {
     }
 
     /// Synchronizes virtual list items, localized labels, unread count, and detail pane.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
     pub fn refresh(
         &mut self,
         records: &[MessageCenterRecord],
@@ -329,7 +330,7 @@ impl MessageCenterWindow {
                 ts.year, ts.month, ts.day, ts.hour, ts.minute
             );
             let status_col = if is_unread { "●" } else { "" }.to_owned();
-            let detail_text = format_message_detail(record, &date_col, current_epoch, copy);
+            let detail_text = format_message_detail(record, &date_col, current_epoch, *copy);
             state.rows.push(MessageRowCache {
                 key: record.key.clone(),
                 status_col,
@@ -422,7 +423,7 @@ impl MessageCenterWindow {
         // SAFETY: Invalidating list view to repaint updated display strings.
         unsafe { InvalidateRect(state.hwnd_list, null(), 1) };
 
-        sync_selected_detail(state, copy);
+        sync_selected_detail(state, *copy);
     }
 
     /// Hides the Message Center window without destroying it.
@@ -464,7 +465,7 @@ fn format_message_detail(
     record: &MessageCenterRecord,
     date_col: &str,
     current_epoch: &str,
-    copy: &QuotaLocalization,
+    copy: QuotaLocalization,
 ) -> String {
     let read_status = if record.read_at_milliseconds.is_none() {
         copy.text("Unread", "未读", "未讀")
@@ -534,12 +535,14 @@ fn format_message_detail(
     lines.join("\r\n")
 }
 
-fn sync_selected_detail(state: &MessagesWindowState, copy: &QuotaLocalization) {
+fn sync_selected_detail(state: &MessagesWindowState, copy: QuotaLocalization) {
     if let Some(row) = state.selected_index.and_then(|i| state.rows.get(i)) {
         set_text(state.hwnd_detail, &row.detail_text);
-        // SAFETY: Updating detail action buttons enabled states.
+        // SAFETY: Enabling open-latest action button for the selected row.
         unsafe { EnableWindow(state.hwnd_open_latest, 1) };
+        // SAFETY: Toggling mark-read button based on row unread status.
         unsafe { EnableWindow(state.hwnd_mark_read, i32::from(row.is_unread)) };
+        // SAFETY: Enabling delete action button for the selected row.
         unsafe { EnableWindow(state.hwnd_delete, 1) };
     } else {
         set_text(
@@ -550,9 +553,11 @@ fn sync_selected_detail(state: &MessagesWindowState, copy: &QuotaLocalization) {
                 "選取訊息查看詳細內容",
             ),
         );
-        // SAFETY: Disabling detail actions when nothing is selected.
+        // SAFETY: Disabling open-latest button when nothing is selected.
         unsafe { EnableWindow(state.hwnd_open_latest, 0) };
+        // SAFETY: Disabling mark-read button when nothing is selected.
         unsafe { EnableWindow(state.hwnd_mark_read, 0) };
+        // SAFETY: Disabling delete button when nothing is selected.
         unsafe { EnableWindow(state.hwnd_delete, 0) };
     }
 }
@@ -661,7 +666,7 @@ fn insert_column(list: HWND, idx: i32, title: &str, width: i32) {
         SendMessageW(
             list,
             LVM_INSERTCOLUMNW,
-            idx as WPARAM,
+            usize::try_from(idx).unwrap_or(0),
             (&raw const col) as LPARAM,
         )
     };
@@ -682,6 +687,7 @@ fn set_text(hwnd: HWND, text: &str) {
     }
 }
 
+#[allow(clippy::too_many_lines)]
 unsafe extern "system" fn messages_wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -709,7 +715,7 @@ unsafe extern "system" fn messages_wnd_proc(
             0
         }
         WM_COMMAND => {
-            let id = (wparam & 0xFFFF) as isize;
+            let id = isize::try_from(wparam & 0xFFFF).unwrap_or(0);
             match id {
                 ID_ALL_READ => {
                     let _ = state.tx.send(AppCommand::MarkAllMessagesRead);
@@ -787,9 +793,11 @@ unsafe extern "system" fn messages_wnd_proc(
                         state.selected_index = Some(idx);
                         if let Some(row) = state.rows.get(idx) {
                             set_text(state.hwnd_detail, &row.detail_text);
-                            // SAFETY: Enabling action buttons for selected row.
+                            // SAFETY: Enabling open-latest action button for selected row.
                             unsafe { EnableWindow(state.hwnd_open_latest, 1) };
+                            // SAFETY: Enabling mark-read button when selected row is unread.
                             unsafe { EnableWindow(state.hwnd_mark_read, i32::from(row.is_unread)) };
+                            // SAFETY: Enabling delete button for selected row.
                             unsafe { EnableWindow(state.hwnd_delete, 1) };
                             if row.is_unread {
                                 let _ = state.tx.send(AppCommand::MarkMessageRead(row.key.clone()));

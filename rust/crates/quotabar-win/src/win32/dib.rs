@@ -1,7 +1,7 @@
 //! 32-bit premultiplied BGRA DIB canvas for per-pixel alpha `UpdateLayeredWindow` rendering.
 //!
 //! Supports rounded rectangles, borders, circles, triangles, progress bars, mood battery icons,
-//! and ClearType GDI text composited cleanly into the alpha channel.
+//! and `ClearType` GDI text composited cleanly into the alpha channel.
 
 #![allow(clippy::many_single_char_names)]
 
@@ -116,7 +116,8 @@ impl LayeredSurface {
     /// Clears the entire surface to premultiplied `(r, g, b, a)`.
     pub fn clear(&mut self, r: u8, g: u8, b: u8, a: u8) {
         let (pr, pg, pb) = premul(r, g, b, a);
-        for chunk in self.pixels_mut().chunks_exact_mut(4) {
+        let (chunks, _) = self.pixels_mut().as_chunks_mut::<4>();
+        for chunk in chunks {
             chunk[0] = pb;
             chunk[1] = pg;
             chunk[2] = pr;
@@ -264,7 +265,8 @@ impl LayeredSurface {
         }
     }
 
-    /// Draws the QuotaBar vector battery mood mascot inside `(x, y, size, size)`.
+    /// Draws the `QuotaBar` vector battery mood mascot inside `(x, y, size, size)`.
+    #[allow(clippy::too_many_arguments)]
     pub fn draw_mood_icon(
         &mut self,
         x: i32,
@@ -318,7 +320,7 @@ impl LayeredSurface {
     /// Because GDI `DrawTextW` clears the alpha byte of touched pixels to 0, we snapshot the
     /// bounding region before `DrawTextW` and restore opaque premultiplied alpha for drawn glyphs.
     #[allow(clippy::too_many_arguments)]
-    pub fn draw_text(
+    pub(crate) fn draw_text(
         &mut self,
         text: &str,
         x: i32,
@@ -408,7 +410,7 @@ impl LayeredSurface {
     }
 
     /// Commits this premultiplied BGRA surface to a `WS_EX_LAYERED` window via `UpdateLayeredWindow`.
-    pub fn present_to_layered_window(&self, hwnd: HWND, x: i32, y: i32, master_alpha: u8) {
+    pub(crate) fn present_to_layered_window(&self, hwnd: HWND, x: i32, y: i32, master_alpha: u8) {
         let dst_pt = POINT { x, y };
         let size = SIZE {
             cx: self.width,

@@ -149,7 +149,10 @@ impl Drop for TrayIcon {
 
 /// Shows the shared trilingual context menu at the cursor and returns the selected command.
 #[must_use]
-pub fn show_shared_context_menu(owner_hwnd: HWND, labels: &MenuLabels) -> Option<AppCommand> {
+pub(crate) fn show_shared_context_menu(
+    owner_hwnd: HWND,
+    labels: &MenuLabels,
+) -> Option<AppCommand> {
     // SAFETY: Creating a fresh Win32 popup menu handle.
     let menu = unsafe { CreatePopupMenu() };
     if menu.is_null() {

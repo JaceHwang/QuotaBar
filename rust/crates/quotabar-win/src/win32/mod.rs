@@ -87,6 +87,7 @@ pub const fn shell_status() -> &'static str {
 }
 
 /// Signals an existing named Windows event if present (used by `--quit` and second-instance wake).
+#[must_use]
 pub fn signal_named_event(name: &str) -> bool {
     let wide = to_wide(name);
     // SAFETY: Opening an existing named auto-reset event with modify rights.
@@ -397,6 +398,7 @@ impl ControllerApp {
 
 /// Entry point for the native Windows `QuotaBar.exe` binary.
 #[must_use]
+#[allow(clippy::too_many_lines)]
 pub fn run_windows_app() -> i32 {
     enable_per_monitor_v2_dpi();
 
@@ -642,6 +644,7 @@ pub fn run_windows_app() -> i32 {
     0
 }
 
+#[allow(clippy::too_many_lines)]
 unsafe extern "system" fn controller_wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -702,7 +705,9 @@ unsafe extern "system" fn controller_wnd_proc(
             0
         }
         WM_OUTSIDE_MOUSE_DOWN => {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
             let px = f64::from((wparam & 0xFFFF) as i16);
+            #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
             let py = f64::from(((wparam >> 16) & 0xFFFF) as i16);
             let pt = Point::new(px, py);
             let inside = window_rect(app.detail.hwnd()).is_some_and(|r| rect_contains(r, pt))

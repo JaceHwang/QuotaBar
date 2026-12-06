@@ -65,7 +65,7 @@ pub fn from_wide_slice(buf: &[u16]) -> String {
     String::from_utf16_lossy(&buf[..end])
 }
 
-/// Enables Per-Monitor V2 DPI awareness for crisp HiDPI rendering across multi-monitor setups.
+/// Enables Per-Monitor V2 DPI awareness for crisp `HiDPI` rendering across multi-monitor setups.
 pub fn enable_per_monitor_v2_dpi() {
     // SAFETY: `SetProcessDpiAwarenessContext` is safe to invoke once at process startup.
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
@@ -78,11 +78,11 @@ pub fn current_hinstance() -> HINSTANCE {
     unsafe { GetModuleHandleW(null()) }
 }
 
-/// Loads the embedded QuotaBar application icon (resource ID 1) at the requested size.
+/// Loads the embedded `QuotaBar` application icon (resource ID 1) at the requested size.
 #[must_use]
 pub fn load_app_icon(size_px: i32) -> HICON {
     let hinst = current_hinstance();
-    let id = 1_usize as *const u16;
+    let id = std::ptr::without_provenance::<u16>(1);
     // SAFETY: Loading numeric resource ID 1 from the current module with valid dimensions.
     unsafe {
         LoadImageW(
@@ -100,7 +100,7 @@ pub fn load_app_icon(size_px: i32) -> HICON {
     }
 }
 
-/// Creates a Segoe UI ClearType font at the requested pixel height and weight.
+/// Creates a Segoe UI `ClearType` font at the requested pixel height and weight.
 #[must_use]
 pub fn create_ui_font(height_px: i32, bold: bool, semibold: bool) -> HFONT {
     let weight = if bold {
@@ -133,7 +133,7 @@ pub fn create_ui_font(height_px: i32, bold: bool, semibold: bool) -> HFONT {
 }
 
 /// Applies Windows 11 dark titlebar attribute (`DWMWA_USE_IMMERSIVE_DARK_MODE = 20`) to a top-level window.
-pub fn apply_dark_titlebar(hwnd: HWND, dark: bool) {
+pub(crate) fn apply_dark_titlebar(hwnd: HWND, dark: bool) {
     const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
     let value: i32 = i32::from(dark);
     // SAFETY: `hwnd` is a valid top-level window and `value` points to a 4-byte `BOOL`.
@@ -149,7 +149,7 @@ pub fn apply_dark_titlebar(hwnd: HWND, dark: bool) {
 
 /// Returns whether `hwnd` is currently uncloaked on the active virtual desktop.
 #[must_use]
-pub fn is_on_current_desktop(hwnd: HWND) -> bool {
+pub(crate) fn is_on_current_desktop(hwnd: HWND) -> bool {
     const DWMWA_CLOAKED: u32 = 14;
     if hwnd.is_null() {
         return false;
@@ -169,7 +169,7 @@ pub fn is_on_current_desktop(hwnd: HWND) -> bool {
 
 /// Returns the DPI scale factor (`>= 1.0`) for `hwnd`.
 #[must_use]
-pub fn dpi_scale_for_window(hwnd: HWND) -> f64 {
+pub(crate) fn dpi_scale_for_window(hwnd: HWND) -> f64 {
     if hwnd.is_null() {
         return 1.0;
     }
@@ -189,7 +189,7 @@ pub fn cursor_pos() -> Point {
 
 /// Returns the physical bounding rectangle of `hwnd`, or `None` if unavailable.
 #[must_use]
-pub fn window_rect(hwnd: HWND) -> Option<Rect> {
+pub(crate) fn window_rect(hwnd: HWND) -> Option<Rect> {
     if hwnd.is_null() {
         return None;
     }
@@ -277,7 +277,7 @@ pub fn is_system_dark_mode() -> bool {
     query == 0 && reg_type == REG_DWORD && data == 0
 }
 
-/// Returns whether QuotaBar is registered in `HKCU\...\Run` for login autostart.
+/// Returns whether `QuotaBar` is registered in `HKCU\...\Run` for login autostart.
 #[must_use]
 pub fn startup_enabled() -> bool {
     let subkey = to_wide(RUN_REGISTRY_SUBKEY);
@@ -314,7 +314,7 @@ pub fn startup_enabled() -> bool {
     query == 0 && reg_type == REG_SZ && data_len > 0
 }
 
-/// Sets or removes QuotaBar's `HKCU\...\Run` login autostart entry.
+/// Sets or removes `QuotaBar`'s `HKCU\...\Run` login autostart entry.
 #[must_use]
 pub fn set_startup(enabled: bool, exe_path: &Path) -> bool {
     let subkey = to_wide(RUN_REGISTRY_SUBKEY);
@@ -447,6 +447,7 @@ pub fn available_disk_space(path: &Path) -> Option<u64> {
         )
     };
     if ok == 0 {
+        // SAFETY: Querying thread-local last Win32 error after failed disk-space query.
         let _ = unsafe { GetLastError() };
         return None;
     }

@@ -4,7 +4,7 @@
 //! - Target name: `"QuotaBar/Bark/DeviceKey"`
 //! - Credential type: `CRED_TYPE_GENERIC (1)`
 //! - Persist scope: `CRED_PERSIST_LOCAL_MACHINE (2)`
-//! - UserName: `"QuotaBar"`
+//! - `UserName`: `"QuotaBar"`
 //! - Zeroizes sensitive byte buffers before releasing memory.
 
 use std::ptr::{null_mut, write_volatile};

@@ -33,7 +33,7 @@ use crate::win32::platform::{
 
 const FLOATING_CLASS: &str = "QuotaBarFloatingWindow";
 
-/// Events emitted from the floating window WndProc back to the controller.
+/// Events emitted from the floating window `WndProc` back to the controller.
 #[derive(Debug, Clone)]
 pub enum FloatingUiEvent {
     /// Forward a coordinator command.

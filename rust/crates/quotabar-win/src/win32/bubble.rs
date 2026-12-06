@@ -242,6 +242,7 @@ impl Drop for BubbleWindow {
     }
 }
 
+#[allow(clippy::too_many_lines)]
 fn paint_bubble_surface(
     surface: &mut LayeredSurface,
     bubble: &BubbleRenderState,
@@ -417,10 +418,13 @@ fn paint_bubble_surface(
         DT_CENTER | DT_VCENTER | DT_SINGLELINE,
     );
 
-    // SAFETY: Deleting temporary GDI fonts.
+    // SAFETY: Deleting temporary GDI tag font.
     unsafe { DeleteObject(font_tag) };
+    // SAFETY: Deleting temporary GDI title font.
     unsafe { DeleteObject(font_title) };
+    // SAFETY: Deleting temporary GDI body font.
     unsafe { DeleteObject(font_body) };
+    // SAFETY: Deleting temporary GDI button font.
     unsafe { DeleteObject(font_btn) };
 
     (primary_hit, ack_hit)
@@ -442,7 +446,9 @@ unsafe extern "system" fn bubble_wnd_proc(
     let state = unsafe { &mut *ptr };
 
     if msg == WM_LBUTTONDOWN {
+        #[allow(clippy::cast_possible_truncation)]
         let px = i32::from((lparam & 0xFFFF) as i16);
+        #[allow(clippy::cast_possible_truncation)]
         let py = i32::from(((lparam >> 16) & 0xFFFF) as i16);
         if state.primary_hit.contains(px, py) {
             let _ = state.tx.send(AppCommand::BubbleAction {
