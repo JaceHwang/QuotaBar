@@ -1,0 +1,15 @@
+[package]
+name = "quotabar-runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Isolated Codex app-server stdio JSON-RPC client and runtime lifecycle manager for QuotaBar."
+
+[dependencies]
+quotabar-model.workspace = true
+quotabar-policy.workspace = true
+
+[lints]
+workspace = true

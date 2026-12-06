@@ -1,5 +1,43 @@
 # 独立额度应用开发进度
 
+### 2026-12-06 方案 A Rust 重构 — Phase 0（基线测量、Workspace 骨架与治理/CI 接入）
+
+围绕方案 A（Rust 共享核心 + Windows 原生 Rust/Win32 壳 + macOS 保留 Swift/AppKit 薄壳）完成 Phase 0 基础设施落地，基线提交为 `de41c68`（`main`），工作分支为 `codex/refactor/rust-workspace-phase0`。本阶段不修改产品版本、不改动现有 macOS Swift 与 Windows .NET 10 业务逻辑、不改动发布资产。
+
+#### 1. macOS 端基线实测数据（2026-12-06，Apple M4 Pro / macOS 27.0 Build 26A428 / 24 GiB RAM）
+
+| 指标类别 | 实测对象与方法 | 实测结果 |
+| --- | --- | --- |
+| 常驻运行内存（UI 进程） | 本机运行中 `/Applications/QuotaBar.app`（`1.7.1-beta.2`，来源提交 `dacbfe98`，已连续运行 4 天 12 小时+） | `CodexQuota` `ps` RSS 采样 `43,184–54,032 KiB`（约 `42.2–52.8 MiB`）；`top` `MEM` 约 `77 MiB` |
+| 常驻运行内存（采集子进程） | 同上，`Contents/Helpers/codex app-server --stdio`（`codex-cli 0.144.1`） | `codex` `ps` RSS 采样 `21,184–27,712 KiB`（约 `20.7–27.1 MiB`）；`top` `MEM` 约 `30 MiB` |
+| 冷启动耗时（隔离未登录态） | 复制 `/Applications/QuotaBar.app` 至临时目录并注入独立 `CFBundleIdentifier` + `CFFIXED_USER_HOME` 连续 3 次实测（不触碰真实用户目录） | 首次写入 `standalone-state.txt`：`3.121s / 2.946s / 2.877s`（中位数 `2.946s`）；至 `phase=needsLogin`（含 `codex app-server --stdio` 握手就绪）：`3.416s / 3.030s / 2.974s`（中位数 `3.030s`） |
+| 冷启动即时 RSS（隔离未登录态） | 同上，达到 `phase=needsLogin` 后静置 `0.5s` 采样 3 次 | `CodexQuota`：`140,944 / 146,192 / 133,712 KiB`（中位数 `137.6 MiB`）；`codex`：`49,264 / 49,392 / 49,456 KiB`（中位数 `48.2 MiB`） |
+| `de41c68` Swift Release 二进制体积 | `xcrun swift build -c release --arch arm64 --package-path native` | `CodexQuota` `3,937,192 B`（`3.75 MiB`）；`QuotaBarUpdater` `2,222,880 B`（`2.12 MiB`）；`CodexQuota_CodexQuota.bundle` `7,064 KiB`（`6.90 MiB`） |
+| macOS `.app` 展开包体积 | 本机 `/Applications/QuotaBar.app`（`1.7.1-beta.2`） | 总计 `267,448 KiB`（`261.2 MiB`），其中内嵌 `Helpers/codex` 占 `247 MiB`（`94.6%`）、`Resources` `8.4 MiB`、`MacOS/CodexQuota` `3.8 MiB`、`Helpers/QuotaBarUpdater` `2.1 MiB` |
+| 公开 `v1.7.0` 发布产物对照 | GitHub Release `v1.7.0` 实查 | `codex-quota-v1.7.0-macos-arm64.dmg` `117,693,711 B`（`112.2 MiB`）；`QuotaBar-1.7.0-windows-x64.zip` `247,461,004 B`（`236.0 MiB`，含自包含 `.NET 10`/WPF 与 `codex.exe`） |
+| 现有源码规模对照（`de41c68`） | `wc -l` 统计 | `native/Sources/**/*.swift` 共 `11,975` 行；`windows/**/*.cs` 共 `8,382` 行 |
+
+未测项与边界说明：本机无 Windows 11 物理设备，Windows 端冷启动耗时与 RSS 基线尚未在本机实测，待 Windows 实机补充；macOS 隔离冷启动仅测量未登录态至 `phase=needsLogin`，未覆盖真实 OAuth 账号首次联网刷新延迟（避免访问或修改用户真实凭据目录）。
+
+#### 2. Rust Workspace 骨架与 100% 向后兼容契约
+
+- 在 `rust/` 下建立 `rust/rust-toolchain.toml`（固定 `channel = "1.100.1"`、`profile = "minimal"`、`components = ["rustfmt", "clippy"]`）与 `rust/Cargo.toml`（Edition 2024，resolver 3，零第三方依赖、不引入 `tokio`）。
+- 建立 7 个最小可编译/可测试骨架 crate：`quotabar-model`、`quotabar-policy`、`quotabar-store`、`quotabar-runtime`、`quotabar-updater`、`quotabar-ffi`（`rlib` + `staticlib`）、`quotabar-win`（Win32 边界严格经 `#[cfg(windows)]` 隔离，确保 macOS 与 Windows 双端均可无警告通过全工作区检查）。
+- Workspace Lints：全工作区默认 `unsafe_code = "deny"`、`unsafe_op_in_unsafe_fn = "deny"`、`clippy::all = "deny"`、`clippy::undocumented_unsafe_blocks = "deny"`、`clippy::multiple_unsafe_ops_per_block = "deny"`、`clippy::unwrap_used = "deny"`、`clippy::expect_used = "deny"`、`clippy::panic = "deny"`；仅在 `quotabar-ffi::abi` 与 `#[cfg(windows)] quotabar-win::win32` 边界局部允许 `unsafe_code` 并强制 `// SAFETY:` 注释。
+- Release Profile：`opt-level = "s"`（注释预留热点 crate override 入口）、`lto = "fat"`、`codegen-units = 1`、`strip = true`、`panic = "abort"`。
+- 100% 向后兼容契约已固化在 `quotabar-model::compat` 与单元测试中：数据目录名 `CodexUsageSidebar`、macOS Bundle ID `com.jace.codex-quota`、macOS Keychain `QuotaBar.Bark` / `device-key`、Windows Credential Manager `QuotaBar/Bark/DeviceKey`（`UserName = QuotaBar`），以及 `notification-policy.json`、`message-center.json`、`bark-delivery.json`、`update-channel.json`、`updates.json` 的 `schemaVersion = 1` 契约。
+
+#### 3. 治理与双端 CI 接入
+
+- 新增 `.governance/project/check-rust`（在 `rust/` 目录内依次执行 `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 并汇总非零退出码），接入 `.governance/project/check-full`（macOS 全量验证）与 `.governance/project/check-local`（Windows 本机验证），并在 `scripts/validate-standalone-repo.py`、`tests/test-repository-governance.sh`、`scripts/test-development-sync.py` 补齐结构校验、宿主隔离扫描与同步策略回归测试。
+- 更新 `.github/workflows/ci.yml`（macOS `verify` 与 Windows `windows` 作业）与 `.github/workflows/governance.yml`（`project-verification` 作业），使用 `rustup show active-toolchain` 按 `rust/rust-toolchain.toml` 自动就位并结合固定 SHA 的 `actions/cache` 缓存 Cargo 索引与 `rust/target/`，同时完整保留既有 macOS Swift（192 项测试）与 Windows `.NET 10` 全套构建/测试/打包流水线。
+
+#### 4. 验证状态与下一步
+
+- 已完成（本机 macOS）：`./governance doctor`、`./.governance/project/check-rust`（7 个 crate 共 7 项单元测试、fmt、clippy `-D warnings` 与 `cargo build --workspace --release` 全通零警告）、`scripts/validate-standalone-repo.py`、`scripts/test-development-sync.py`（16 项全通）、macOS Swift 单元测试（192 项全通）、安装事务（14 项）、启动清理（3 项）、签名选择与原生更新助手事务测试全通；本机未安装 `.NET 10 SDK`，`.governance/project/check-full` 中的 `dotnet` 检查及 Windows 原生编译/测试/打包交由 GitHub macOS/Windows CI 全量验证。
+- 待完成：GitHub 双端 CI 全绿通过与 PR 审阅合并；Windows 11 实机冷启动/RSS 基线补测；确认 Phase 1（优先将 `quotabar-model` + `quotabar-policy` + `quotabar-store` 按现有 `contracts/` 夹具逐项落地并与双端契约对齐）授权后推进实施。
+- 看板限制说明：当前仓库不含 `.project-board/board.md` 且本会话未提供进度看板工具，已直接在本路线图记录状态与证据，未手工生成看板文件。
+
 ### 2026-11-30 设置界面启用官方网站入口（macOS & Windows 双端）
 
 将已上线的 QuotaBar 官网地址 `https://jacehwang.github.io/QuotaBar/` 接入双端设置界面“关于应用 / 相关链接”区域，替换此前的“待上线”禁用占位项，保持双端视觉层级、三语本地化（zh-CN / zh-TW / en）与外部链接安全打开行为一致：

@@ -19,6 +19,12 @@ for p in (root/'windows').rglob('*.cs'):
     text=p.read_text()
     for forbidden in ['UIAutomationClient', 'AutomationElement.FromHandle', 'GetProcessesByName("Codex")', 'FindWindow("Codex"']:
         assert forbidden not in text,(str(p.relative_to(root)),forbidden)
+for name in ['rust/Cargo.toml','rust/rust-toolchain.toml',*[f'rust/crates/{crate}/Cargo.toml' for crate in ('quotabar-model','quotabar-policy','quotabar-store','quotabar-runtime','quotabar-updater','quotabar-ffi','quotabar-win')]]:
+    assert (root/name).is_file(),name
+for p in (root/'rust/crates').rglob('*.rs'):
+    text=p.read_text()
+    for forbidden in ['AXUIElement', 'AXIsProcessTrusted', 'CGWindowListCopyWindowInfo', 'UIAutomationClient', 'AutomationElement.FromHandle', 'FindWindow("Codex"']:
+        assert forbidden not in text,(str(p.relative_to(root)),forbidden)
 for p in [*root.glob('*.json'),*(root/'.governance').rglob('*.json'),*(root/'contracts').rglob('*.json')]:
     json.loads(p.read_text())
 for p in [*root.glob('*.md'),*(root/'docs').rglob('*.md')]:

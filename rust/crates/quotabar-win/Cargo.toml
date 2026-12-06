@@ -1,0 +1,18 @@
+[package]
+name = "quotabar-win"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Native Windows Win32 shell for QuotaBar built directly on the shared Rust core."
+
+[dependencies]
+quotabar-model.workspace = true
+quotabar-policy.workspace = true
+quotabar-store.workspace = true
+quotabar-runtime.workspace = true
+quotabar-updater.workspace = true
+
+[lints]
+workspace = true

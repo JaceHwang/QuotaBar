@@ -1,0 +1,18 @@
+[package]
+name = "quotabar-ffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "C-ABI boundary exposing the shared Rust QuotaBar core to the macOS Swift/AppKit shell."
+
+[lib]
+crate-type = ["rlib", "staticlib"]
+
+[dependencies]
+quotabar-model.workspace = true
+quotabar-policy.workspace = true
+
+[lints]
+workspace = true

@@ -115,13 +115,16 @@ class DevelopmentSyncTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.calls(), [])
 
-    def run_device_adapter(self, operating_system, status="0"):
+    def run_device_adapter(self, operating_system, status="0", rust_status="0"):
         project = self.root / ".governance/project"
         project.mkdir()
         shutil.copy2(ROOT / ".governance/project/check-local", project / "check-local")
         full = project / "check-full"
         full.write_text('#!/bin/sh\necho macos >> "$SYNC_TRACE"\n')
         full.chmod(0o755)
+        rust = project / "check-rust"
+        rust.write_text('#!/bin/sh\necho rust >> "$SYNC_TRACE"\nexit "${SYNC_RUST_STATUS:-0}"\n')
+        rust.chmod(0o755)
         # Functions override uname.exe reliably under Git Bash as well as Unix.
         # A PATH fixture named "uname" can lose to a native Windows executable.
         mock = self.root / "mock-shell.sh"
@@ -131,7 +134,8 @@ class DevelopmentSyncTests(unittest.TestCase):
         )
         env = os.environ.copy()
         env.update(BASH_ENV=str(mock).replace("\\", "/"),
-                   SYNC_TRACE=str(self.trace), SYNC_DOTNET_STATUS=status)
+                   SYNC_TRACE=str(self.trace), SYNC_DOTNET_STATUS=status,
+                   SYNC_RUST_STATUS=rust_status)
         return subprocess.run([BASH, str(project / "check-local")], cwd=self.root,
                               env=env, text=True, capture_output=True)
 
@@ -139,6 +143,7 @@ class DevelopmentSyncTests(unittest.TestCase):
         result = self.run_device_adapter("MINGW64_NT-10.0")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls(), [
+            "rust",
             "run --project windows/QuotaBar.Core.Tests --configuration Release",
             "run --project windows/QuotaBar.Windows.Tests/Portable/Tactile/TactilePortable.Tests.csproj --configuration Release",
             "build windows/QuotaBar.Windows --configuration Release",
@@ -149,7 +154,7 @@ class DevelopmentSyncTests(unittest.TestCase):
     def test_windows_device_records_failure_and_attempts_remaining_checks(self):
         result = self.run_device_adapter("MINGW64_NT-10.0", status="9")
         self.assertEqual(result.returncode, 9, result.stderr)
-        self.assertEqual(len(self.calls()), 5)
+        self.assertEqual(len(self.calls()), 6)
 
     def test_macos_device_keeps_existing_complete_verification(self):
         result = self.run_device_adapter("Darwin")
@@ -165,6 +170,9 @@ class DevelopmentSyncTests(unittest.TestCase):
         project = self.root / ".governance/project"
         project.mkdir()
         shutil.copy2(ROOT / ".governance/project/check-full", project / "check-full")
+        rust = project / "check-rust"
+        rust.write_text('#!/bin/sh\necho rust >> "$SYNC_TRACE"\n')
+        rust.chmod(0o755)
         mock = self.root / "mock-full.sh"
         mock.write_text(
             'xcrun() { echo swift >> "$SYNC_TRACE"; return 8; }\n'
@@ -177,7 +185,27 @@ class DevelopmentSyncTests(unittest.TestCase):
         result = subprocess.run([BASH, str(project / "check-full")], cwd=self.root,
                                 env=env, text=True, capture_output=True)
         self.assertEqual(result.returncode, 8, result.stderr)
-        self.assertEqual(self.calls(), ["swift", "python", "python", "signing"] + ["dotnet"] * 5)
+        self.assertEqual(self.calls(), ["rust", "swift", "python", "python", "signing"] + ["dotnet"] * 5)
+
+    def test_rust_adapter_attempts_remaining_checks_and_propagates_failure(self):
+        project = self.root / ".governance/project"
+        project.mkdir()
+        (self.root / "rust").mkdir()
+        shutil.copy2(ROOT / ".governance/project/check-rust", project / "check-rust")
+        mock = self.root / "mock-rust.sh"
+        mock.write_text(
+            'cargo() { echo "$*" >> "$SYNC_TRACE"; [ "$1" = clippy ] && return 6; return 0; }\n'
+        )
+        env = os.environ.copy()
+        env.update(BASH_ENV=str(mock).replace("\\", "/"), SYNC_TRACE=str(self.trace))
+        result = subprocess.run([BASH, str(project / "check-rust")], cwd=self.root,
+                                env=env, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 6, result.stderr)
+        self.assertEqual(self.calls(), [
+            "fmt --all -- --check",
+            "clippy --workspace --all-targets -- -D warnings",
+            "test --workspace",
+        ])
 
 
 if __name__ == "__main__":
