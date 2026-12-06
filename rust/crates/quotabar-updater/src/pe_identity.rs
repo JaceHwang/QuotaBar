@@ -1,4 +1,6 @@
-//! Safe ECMA-335 PE/CLI metadata parser for verifying managed `.NET` assembly identity.
+//! Safe PE binary identity parsers:
+//! - ECMA-335 PE/CLI metadata parser for legacy managed `.NET` (`QuotaBar.dll`) packages.
+//! - PE32+ `RT_VERSION` (`VS_VERSION_INFO`) parser for native Rust (`QuotaBar.exe`) packages.
 
 use std::fs;
 use std::path::Path;
@@ -24,6 +26,274 @@ impl ManagedAssemblyIdentity {
     pub fn numeric_version(&self) -> String {
         format!("{}.{}.{}", self.major, self.minor, self.build)
     }
+}
+
+/// Parsed native Windows PE32+ `VS_VERSION_INFO` identity (`ProductName` and `Major.Minor.Build`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NativePeVersionIdentity {
+    /// `ProductName` from `StringFileInfo` (expected `"QuotaBar"`).
+    pub product_name: String,
+    /// Major version from `VS_FIXEDFILEINFO::dwFileVersionMS`.
+    pub major: u16,
+    /// Minor version from `VS_FIXEDFILEINFO::dwFileVersionMS`.
+    pub minor: u16,
+    /// Build version from `VS_FIXEDFILEINFO::dwFileVersionLS`.
+    pub build: u16,
+}
+
+impl NativePeVersionIdentity {
+    /// Formats the 3-component version string (`Major.Minor.Build`).
+    #[must_use]
+    pub fn numeric_version(&self) -> String {
+        format!("{}.{}.{}", self.major, self.minor, self.build)
+    }
+}
+
+/// Reads and verifies the native PE32+ `RT_VERSION` (`VS_VERSION_INFO`) identity from a
+/// Windows x64 executable (`QuotaBar.exe`).
+///
+/// # Errors
+/// Returns [`UpdaterError`] if the file is not a valid PE32+ x64 binary or lacks a valid
+/// `VS_VERSION_INFO` resource with `VS_FIXEDFILEINFO` and `ProductName`.
+pub fn read_native_pe_version_identity(path: &Path) -> UpdaterResult<NativePeVersionIdentity> {
+    let data = fs::read(path)?;
+    parse_native_pe_version_identity(&data)
+}
+
+/// Parses the native PE32+ x64 `RT_VERSION` (`VS_VERSION_INFO`) identity from raw PE bytes.
+///
+/// # Errors
+/// Returns [`UpdaterError`] if the PE headers, resource directory, or `VS_VERSION_INFO` block
+/// are missing or malformed.
+pub fn parse_native_pe_version_identity(data: &[u8]) -> UpdaterResult<NativePeVersionIdentity> {
+    const IMAGE_FILE_MACHINE_AMD64: u16 = 0x8664;
+    const PE32_PLUS_MAGIC: u16 = 0x020B;
+    const RT_VERSION: u32 = 16;
+
+    if data.len() < 0x40 || &data[0..2] != b"MZ" {
+        return Err(UpdaterError::io("Native application identity is missing"));
+    }
+    let pe_offset = usize::try_from(read_u32(data, 0x3C)?)
+        .map_err(|_| UpdaterError::io("Invalid PE header offset"))?;
+    if data.get(pe_offset..pe_offset + 4) != Some(b"PE\0\0") {
+        return Err(UpdaterError::io("Native application identity is missing"));
+    }
+
+    let coff = pe_offset + 4;
+    let machine = read_u16(data, coff)?;
+    if machine != IMAGE_FILE_MACHINE_AMD64 {
+        return Err(UpdaterError::io("Unsupported native PE architecture"));
+    }
+    let section_count = usize::from(read_u16(data, coff + 2)?);
+    let opt_size = usize::from(read_u16(data, coff + 16)?);
+    let opt = coff + 20;
+    let sections_offset = opt + opt_size;
+
+    let magic = read_u16(data, opt)?;
+    if magic != PE32_PLUS_MAGIC {
+        return Err(UpdaterError::io("Unsupported native PE format"));
+    }
+    let dir_count = read_u32(data, opt + 108)?;
+    if dir_count <= 2 {
+        return Err(UpdaterError::io("Native application identity is missing"));
+    }
+    // Data directory index 2 is IMAGE_DIRECTORY_ENTRY_RESOURCE.
+    let rsrc_dir_offset = opt + 112 + 2 * 8;
+    let rsrc_rva = read_u32(data, rsrc_dir_offset)?;
+    let rsrc_size = usize::try_from(read_u32(data, rsrc_dir_offset + 4)?)
+        .map_err(|_| UpdaterError::io("Invalid resource directory size"))?;
+    if rsrc_rva == 0 || rsrc_size < 16 {
+        return Err(UpdaterError::io("Native application identity is missing"));
+    }
+
+    let sections = parse_sections(data, sections_offset, section_count)?;
+    let rsrc_offset = rva_to_offset(&sections, rsrc_rva)?;
+    let rsrc_end = rsrc_offset
+        .checked_add(rsrc_size)
+        .ok_or_else(|| UpdaterError::io("Invalid resource directory range"))?;
+    let rsrc = data
+        .get(rsrc_offset..rsrc_end)
+        .ok_or_else(|| UpdaterError::io("Native application identity is missing"))?;
+
+    let type_dir = find_resource_subdir_by_id(rsrc, 0, RT_VERSION)?;
+    let name_dir = find_first_resource_subdir(rsrc, type_dir)?;
+    let data_entry = find_first_resource_leaf(rsrc, name_dir)?;
+
+    let ver_rva = read_u32(rsrc, data_entry)?;
+    let ver_size = usize::try_from(read_u32(rsrc, data_entry + 4)?)
+        .map_err(|_| UpdaterError::io("Invalid version resource size"))?;
+    if ver_size < 64 {
+        return Err(UpdaterError::io("Native application identity is invalid"));
+    }
+    let ver_off = rva_to_offset(&sections, ver_rva)?;
+    let ver_end = ver_off
+        .checked_add(ver_size)
+        .ok_or_else(|| UpdaterError::io("Invalid version resource range"))?;
+    let ver_bytes = data
+        .get(ver_off..ver_end)
+        .ok_or_else(|| UpdaterError::io("Native application identity is missing"))?;
+
+    parse_vs_version_info(ver_bytes)
+}
+
+fn find_resource_subdir_by_id(
+    rsrc: &[u8],
+    dir_offset: usize,
+    target_id: u32,
+) -> UpdaterResult<usize> {
+    let named_count = usize::from(read_u16(rsrc, dir_offset + 12)?);
+    let id_count = usize::from(read_u16(rsrc, dir_offset + 14)?);
+    let entries_start = dir_offset
+        .checked_add(16)
+        .and_then(|v| v.checked_add(named_count.checked_mul(8)?))
+        .ok_or_else(|| UpdaterError::io("Resource directory overflow"))?;
+    for idx in 0..id_count {
+        let entry = entries_start
+            .checked_add(idx * 8)
+            .ok_or_else(|| UpdaterError::io("Resource entry overflow"))?;
+        let id = read_u32(rsrc, entry)?;
+        let offset = read_u32(rsrc, entry + 4)?;
+        if id == target_id && (offset & 0x8000_0000) != 0 {
+            return usize::try_from(offset & 0x7FFF_FFFF)
+                .map_err(|_| UpdaterError::io("Invalid resource subdir offset"));
+        }
+    }
+    Err(UpdaterError::io("Native application identity is missing"))
+}
+
+fn find_first_resource_subdir(rsrc: &[u8], dir_offset: usize) -> UpdaterResult<usize> {
+    let named_count = usize::from(read_u16(rsrc, dir_offset + 12)?);
+    let id_count = usize::from(read_u16(rsrc, dir_offset + 14)?);
+    let total = named_count.saturating_add(id_count);
+    let entries_start = dir_offset + 16;
+    for idx in 0..total {
+        let entry = entries_start
+            .checked_add(idx * 8)
+            .ok_or_else(|| UpdaterError::io("Resource entry overflow"))?;
+        let offset = read_u32(rsrc, entry + 4)?;
+        if (offset & 0x8000_0000) != 0 {
+            return usize::try_from(offset & 0x7FFF_FFFF)
+                .map_err(|_| UpdaterError::io("Invalid resource subdir offset"));
+        }
+    }
+    Err(UpdaterError::io("Native application identity is missing"))
+}
+
+fn find_first_resource_leaf(rsrc: &[u8], dir_offset: usize) -> UpdaterResult<usize> {
+    let named_count = usize::from(read_u16(rsrc, dir_offset + 12)?);
+    let id_count = usize::from(read_u16(rsrc, dir_offset + 14)?);
+    let total = named_count.saturating_add(id_count);
+    let entries_start = dir_offset + 16;
+    for idx in 0..total {
+        let entry = entries_start
+            .checked_add(idx * 8)
+            .ok_or_else(|| UpdaterError::io("Resource entry overflow"))?;
+        let offset = read_u32(rsrc, entry + 4)?;
+        if (offset & 0x8000_0000) == 0 {
+            return usize::try_from(offset)
+                .map_err(|_| UpdaterError::io("Invalid resource leaf offset"));
+        }
+    }
+    Err(UpdaterError::io("Native application identity is missing"))
+}
+
+fn parse_vs_version_info(block: &[u8]) -> UpdaterResult<NativePeVersionIdentity> {
+    const VS_FFI_SIGNATURE: u32 = 0xFEEF_04BD;
+
+    let total_len = usize::from(read_u16(block, 0)?).min(block.len());
+    let value_len = usize::from(read_u16(block, 2)?);
+    let (key, after_key) = read_utf16z(block, 6, total_len)?;
+    if key != "VS_VERSION_INFO" {
+        return Err(UpdaterError::io("Native application identity is invalid"));
+    }
+    let val_offset = align4(after_key);
+    if value_len < 52 || val_offset.saturating_add(value_len) > total_len {
+        return Err(UpdaterError::io("Native application identity is invalid"));
+    }
+    let sig = read_u32(block, val_offset)?;
+    if sig != VS_FFI_SIGNATURE {
+        return Err(UpdaterError::io("Native application identity is invalid"));
+    }
+    let file_ver_high = read_u32(block, val_offset + 8)?;
+    let file_ver_low = read_u32(block, val_offset + 12)?;
+    let major = u16::try_from(file_ver_high >> 16).unwrap_or(0);
+    let minor = u16::try_from(file_ver_high & 0xFFFF).unwrap_or(0);
+    let build = u16::try_from(file_ver_low >> 16).unwrap_or(0);
+
+    let mut pos = align4(val_offset + value_len);
+    let mut product_name = None;
+    while pos + 6 <= total_len {
+        let child_len = usize::from(read_u16(block, pos)?);
+        if child_len < 6 || pos.saturating_add(child_len) > total_len {
+            break;
+        }
+        let child_end = pos + child_len;
+        let (child_key, after_child_key) = read_utf16z(block, pos + 6, child_end)?;
+        if child_key == "StringFileInfo" {
+            let mut st_pos = align4(after_child_key);
+            while st_pos + 6 <= child_end {
+                let st_len = usize::from(read_u16(block, st_pos)?);
+                if st_len < 6 || st_pos.saturating_add(st_len) > child_end {
+                    break;
+                }
+                let st_end = st_pos + st_len;
+                let (_, after_st_key) = read_utf16z(block, st_pos + 6, st_end)?;
+                let mut entry_pos = align4(after_st_key);
+                while entry_pos + 6 <= st_end {
+                    let entry_len = usize::from(read_u16(block, entry_pos)?);
+                    let entry_val_words = usize::from(read_u16(block, entry_pos + 2)?);
+                    let entry_type = read_u16(block, entry_pos + 4)?;
+                    if entry_len < 6 || entry_pos.saturating_add(entry_len) > st_end {
+                        break;
+                    }
+                    let entry_end = entry_pos + entry_len;
+                    let (name, after_name) = read_utf16z(block, entry_pos + 6, entry_end)?;
+                    if name == "ProductName" && entry_type == 1 && entry_val_words > 0 {
+                        let v_off = align4(after_name);
+                        let v_end = v_off
+                            .saturating_add(entry_val_words.saturating_mul(2))
+                            .min(entry_end);
+                        let (val, _) = read_utf16z(block, v_off, v_end)?;
+                        product_name = Some(val);
+                    }
+                    entry_pos = align4(entry_end);
+                }
+                st_pos = align4(st_end);
+            }
+        }
+        pos = align4(child_end);
+    }
+
+    let product_name =
+        product_name.ok_or_else(|| UpdaterError::io("Native application ProductName missing"))?;
+    Ok(NativePeVersionIdentity {
+        product_name,
+        major,
+        minor,
+        build,
+    })
+}
+
+const fn align4(offset: usize) -> usize {
+    (offset + 3) & !3
+}
+
+fn read_utf16z(data: &[u8], start: usize, limit: usize) -> UpdaterResult<(String, usize)> {
+    let mut units = Vec::new();
+    let mut pos = start;
+    while pos + 2 <= limit {
+        let code = read_u16(data, pos)?;
+        pos += 2;
+        if code == 0 {
+            let text = String::from_utf16(&units)
+                .map_err(|_| UpdaterError::io("Invalid UTF-16 in version resource"))?;
+            return Ok((text, pos));
+        }
+        units.push(code);
+    }
+    let text = String::from_utf16(&units)
+        .map_err(|_| UpdaterError::io("Invalid UTF-16 in version resource"))?;
+    Ok((text, pos))
 }
 
 /// Reads and verifies the ECMA-335 `Assembly` table identity from a managed PE file (`QuotaBar.dll`).

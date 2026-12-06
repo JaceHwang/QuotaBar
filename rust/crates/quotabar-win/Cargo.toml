@@ -13,6 +13,16 @@ quotabar-policy.workspace = true
 quotabar-store.workspace = true
 quotabar-runtime.workspace = true
 quotabar-updater.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[[bin]]
+name = "QuotaBar"
+path = "src/main.rs"
 
 [lints]
 workspace = true
