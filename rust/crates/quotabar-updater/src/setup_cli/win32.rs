@@ -269,8 +269,8 @@ fn query_reg_string(key: &RegKeyHandle, name: &str) -> UpdaterResult<Option<Stri
     }
     let actual_len = usize::try_from(byte_len).unwrap_or(0).min(buf.len());
     let mut units = Vec::with_capacity(actual_len / 2);
-    for chunk in buf[..actual_len].chunks_exact(2) {
-        units.push(u16::from_le_bytes([chunk[0], chunk[1]]));
+    for &[lo, hi] in buf[..actual_len].as_chunks::<2>().0 {
+        units.push(u16::from_le_bytes([lo, hi]));
     }
     while units.last() == Some(&0) {
         units.pop();
@@ -550,40 +550,33 @@ pub fn create_shortcut(
     // SAFETY: `link_vtbl` points to a valid `IShellLinkWVtbl`.
     let set_path = unsafe { (*link_vtbl).set_path };
     // SAFETY: Invoking `IShellLinkW::SetPath` with a valid COM pointer and NUL-terminated UTF-16 path.
-    check_hr(unsafe { set_path(link.0, wide_exe.as_ptr()) }, "SetPath")?;
+    let hr_path = unsafe { set_path(link.0, wide_exe.as_ptr()) };
+    check_hr(hr_path, "SetPath")?;
 
     // SAFETY: `link_vtbl` points to a valid `IShellLinkWVtbl`.
     let set_dir = unsafe { (*link_vtbl).set_working_directory };
     // SAFETY: Invoking `IShellLinkW::SetWorkingDirectory` with a valid COM pointer and NUL-terminated UTF-16 dir.
-    check_hr(
-        unsafe { set_dir(link.0, wide_dir.as_ptr()) },
-        "SetWorkingDirectory",
-    )?;
+    let hr_dir = unsafe { set_dir(link.0, wide_dir.as_ptr()) };
+    check_hr(hr_dir, "SetWorkingDirectory")?;
 
     // SAFETY: `link_vtbl` points to a valid `IShellLinkWVtbl`.
     let set_desc = unsafe { (*link_vtbl).set_description };
     // SAFETY: Invoking `IShellLinkW::SetDescription` with a valid COM pointer and NUL-terminated UTF-16 text.
-    check_hr(
-        unsafe { set_desc(link.0, wide_desc.as_ptr()) },
-        "SetDescription",
-    )?;
+    let hr_desc = unsafe { set_desc(link.0, wide_desc.as_ptr()) };
+    check_hr(hr_desc, "SetDescription")?;
 
     // SAFETY: `link_vtbl` points to a valid `IShellLinkWVtbl`.
     let set_icon = unsafe { (*link_vtbl).set_icon_location };
     // SAFETY: Invoking `IShellLinkW::SetIconLocation` with icon index 0 and NUL-terminated UTF-16 path.
-    check_hr(
-        unsafe { set_icon(link.0, wide_exe.as_ptr(), 0) },
-        "SetIconLocation",
-    )?;
+    let hr_icon = unsafe { set_icon(link.0, wide_exe.as_ptr(), 0) };
+    check_hr(hr_icon, "SetIconLocation")?;
 
     // SAFETY: `link_vtbl` points to a valid `IShellLinkWVtbl` whose base is `IUnknownVtbl`.
     let qi = unsafe { (*link_vtbl).base.query_interface };
     let mut raw_pf: *mut c_void = null_mut();
     // SAFETY: Querying `IID_IPersistFile` from the valid `IShellLinkW` COM object.
-    check_hr(
-        unsafe { qi(link.0, &raw const IID_IPERSIST_FILE, &raw mut raw_pf) },
-        "QueryInterface(IPersistFile)",
-    )?;
+    let hr_qi = unsafe { qi(link.0, &raw const IID_IPERSIST_FILE, &raw mut raw_pf) };
+    check_hr(hr_qi, "QueryInterface(IPersistFile)")?;
     if raw_pf.is_null() {
         return Err(UpdaterError::io("IPersistFile interface unavailable"));
     }
@@ -592,10 +585,8 @@ pub fn create_shortcut(
     // SAFETY: `pf_vtbl` points to a valid `IPersistFileVtbl`.
     let save = unsafe { (*pf_vtbl).save };
     // SAFETY: Invoking `IPersistFile::Save` with a NUL-terminated UTF-16 path and `fRemember = TRUE (1)`.
-    check_hr(
-        unsafe { save(persist.0, wide_lnk.as_ptr(), 1) },
-        "IPersistFile::Save",
-    )?;
+    let hr_save = unsafe { save(persist.0, wide_lnk.as_ptr(), 1) };
+    check_hr(hr_save, "IPersistFile::Save")?;
     Ok(())
 }
 
