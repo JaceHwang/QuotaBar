@@ -1,6 +1,6 @@
 import Foundation
 
-public struct ResetIndicatorSummary: Equatable, Sendable {
+public struct ResetIndicatorSummary: Equatable, Sendable, Codable {
     public let primary: String
     public let secondary: String?
     public let primaryRemainingPercent: Int
@@ -20,6 +20,13 @@ public struct ResetIndicatorSummary: Equatable, Sendable {
 }
 
 public struct ResetFormatter: Sendable {
+    private struct Request: Encodable {
+        let snapshot: AllowanceSnapshot
+        let language: String
+        let tzOffsetSecs: Int32
+        let maxWidth: Double
+    }
+
     public init() {}
 
     public func indicatorSummary(
@@ -28,31 +35,18 @@ public struct ResetFormatter: Sendable {
         timeZone: TimeZone,
         maxWidth: Double
     ) -> ResetIndicatorSummary {
-        let localization = QuotaLocalization(language: language)
-        let primaryWindowLabel = snapshot.windowDurationMins.map {
-            localization.period(minutes: $0)
-        } ?? localization.primaryQuotaWindow
-        let primary = indicatorLine(
-            windowLabel: primaryWindowLabel,
-            remainingPercent: snapshot.remainingPercent,
-            date: snapshot.resetsAt,
-            localization: localization,
-            timeZone: timeZone,
-            maxWidth: maxWidth
-        )
-        let secondary = snapshot.secondary.map {
-            indicatorLine(
-                windowLabel: localization.secondaryQuotaWindowValue,
-                remainingPercent: $0.remainingPercent,
-                date: $0.resetsAt,
-                localization: localization,
-                timeZone: timeZone,
+        (try? RustFFI.invoke(
+            "format.reset_summary",
+            Request(
+                snapshot: snapshot,
+                language: language.ffiWireValue,
+                tzOffsetSecs: timeZone.ffiOffsetSeconds(for: snapshot.resetsAt),
                 maxWidth: maxWidth
-            )
-        }
-        return ResetIndicatorSummary(
-            primary: primary,
-            secondary: secondary,
+            ),
+            as: ResetIndicatorSummary.self
+        )) ?? ResetIndicatorSummary(
+            primary: "",
+            secondary: nil,
             primaryRemainingPercent: snapshot.remainingPercent,
             secondaryRemainingPercent: snapshot.secondary?.remainingPercent
         )
@@ -65,46 +59,15 @@ public struct ResetFormatter: Sendable {
         timeZone: TimeZone,
         maxWidth: Double
     ) -> String {
-        let localization = QuotaLocalization(language: language)
-        let format: String
-        if maxWidth >= 130 {
-            format = localization.fullIndicatorDateFormat
-        } else if maxWidth >= 90 {
-            format = "EEE HH:mm"
-        } else {
-            format = "HH:mm"
-        }
-
-        let formatter = DateFormatter()
-        formatter.locale = localization.locale
-        formatter.timeZone = timeZone
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.dateFormat = format
-
-        return "\(snapshot.remainingPercent)% · \(formatter.string(from: snapshot.resetsAt))"
-    }
-
-    private func indicatorLine(
-        windowLabel: String,
-        remainingPercent: Int,
-        date: Date,
-        localization: QuotaLocalization,
-        timeZone: TimeZone,
-        maxWidth: Double
-    ) -> String {
-        let format: String
-        if maxWidth >= 130 {
-            format = localization.fullIndicatorDateFormat
-        } else if maxWidth >= 90 {
-            format = "EEE HH:mm"
-        } else {
-            format = "HH:mm"
-        }
-        let formatter = DateFormatter()
-        formatter.locale = localization.locale
-        formatter.timeZone = timeZone
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.dateFormat = format
-        return "\(windowLabel) \(remainingPercent)% · \(formatter.string(from: date))"
+        (try? RustFFI.invoke(
+            "format.reset_label",
+            Request(
+                snapshot: snapshot,
+                language: language.ffiWireValue,
+                tzOffsetSecs: timeZone.ffiOffsetSeconds(for: snapshot.resetsAt),
+                maxWidth: maxWidth
+            ),
+            as: String.self
+        )) ?? ""
     }
 }

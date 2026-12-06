@@ -1,5 +1,16 @@
 // swift-tools-version: 6.0
+import Foundation
 import PackageDescription
+
+let packageDirectory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
+let ffiLibraryDirectory = ProcessInfo.processInfo.environment["QUOTABAR_FFI_LIB_DIR"]
+    ?? "\(packageDirectory)/../rust/target/ffi"
+
+let rustFFILinkerSettings: [LinkerSetting] = [
+    .unsafeFlags(["-L\(ffiLibraryDirectory)", "-lquotabar_ffi"]),
+    .linkedFramework("Security"),
+    .linkedFramework("CoreFoundation")
+]
 
 let package = Package(
     name: "CodexQuota",
@@ -10,10 +21,35 @@ let package = Package(
         .executable(name: "QuotaBarUpdater", targets: ["QuotaBarUpdater"])
     ],
     targets: [
-        .target(name: "QuotaCore"),
-        .executableTarget(name: "QuotaBarUpdater", dependencies: ["QuotaCore"]),
-        .executableTarget(name: "CodexQuota", dependencies: ["QuotaCore"], resources: [.copy("Resources")]),
-        .testTarget(name: "QuotaCoreTests", dependencies: ["QuotaCore"]),
-        .testTarget(name: "CodexQuotaTests", dependencies: ["CodexQuota"])
+        .target(
+            name: "CQuotaBarFFI",
+            publicHeadersPath: "include"
+        ),
+        .target(
+            name: "QuotaCore",
+            dependencies: ["CQuotaBarFFI"],
+            linkerSettings: rustFFILinkerSettings
+        ),
+        .executableTarget(
+            name: "QuotaBarUpdater",
+            dependencies: ["QuotaCore"],
+            linkerSettings: rustFFILinkerSettings
+        ),
+        .executableTarget(
+            name: "CodexQuota",
+            dependencies: ["QuotaCore"],
+            resources: [.copy("Resources")],
+            linkerSettings: rustFFILinkerSettings
+        ),
+        .testTarget(
+            name: "QuotaCoreTests",
+            dependencies: ["QuotaCore"],
+            linkerSettings: rustFFILinkerSettings
+        ),
+        .testTarget(
+            name: "CodexQuotaTests",
+            dependencies: ["CodexQuota"],
+            linkerSettings: rustFFILinkerSettings
+        )
     ]
 )

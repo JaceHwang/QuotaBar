@@ -1,5 +1,7 @@
 //! Countdown segmentation, reset formatting, relative intervals, and detail card presentation formatting.
 
+use serde::{Deserialize, Serialize};
+
 use crate::decoder::TokenUsageWindow;
 use crate::localization::{CodexDisplayLanguage, QuotaLocalization};
 use crate::quota::{
@@ -9,7 +11,8 @@ use crate::time::{TimeZoneOffset, UtcTimestamp};
 use crate::version::product_links;
 
 /// Semantic role of a visual segment inside a formatted countdown string.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum QuotaCountdownSegmentRole {
     /// Ordinary surrounding text.
     Plain,
@@ -24,7 +27,8 @@ pub enum QuotaCountdownSegmentRole {
 }
 
 /// Visual segment produced by [`QuotaCountdownSegmenter`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct QuotaCountdownSegment {
     /// Segment display text.
     pub text: String,
@@ -310,7 +314,8 @@ impl RelativeIntervalFormatter {
 }
 
 /// Two-line summary rendered in the menu bar and floating indicator.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ResetIndicatorSummary {
     /// Formatted primary window indicator text.
     pub primary: String,
@@ -407,7 +412,8 @@ fn format_indicator_date(
 }
 
 /// Visual presentation style of a detail row value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum QuotaDetailRowValueStyle {
     /// Standard label/value text.
     Standard,
@@ -416,7 +422,8 @@ pub enum QuotaDetailRowValueStyle {
 }
 
 /// Single key-value row displayed in the quota detail popover.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct QuotaDetailRow {
     /// Row label.
     pub label: String,
@@ -429,7 +436,8 @@ pub struct QuotaDetailRow {
 }
 
 /// External information entry displayed in the detail card.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct QuotaInformationEntry {
     /// Display title.
     pub title: String,
@@ -440,7 +448,8 @@ pub struct QuotaInformationEntry {
 }
 
 /// Single day column in the detail card token-usage bar chart.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct QuotaTokenUsageDay {
     /// Formatted day label.
     pub label: String,
@@ -451,7 +460,8 @@ pub struct QuotaTokenUsageDay {
 }
 
 /// Formatted token-usage band presentation model.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct QuotaTokenUsagePresentation {
     /// Section title.
     pub title: String,
@@ -468,7 +478,8 @@ pub struct QuotaTokenUsagePresentation {
 }
 
 /// Quota window header bar presentation model.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct QuotaWindowPresentation {
     /// Localized window label (e.g. `"5 hours"`, `"7 days"`).
     pub label: String,
@@ -477,7 +488,8 @@ pub struct QuotaWindowPresentation {
 }
 
 /// Complete formatted view model for the quota detail card.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct QuotaDetailContent {
     /// Header title.
     pub title: String,

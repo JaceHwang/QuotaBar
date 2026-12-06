@@ -43,7 +43,8 @@ impl UpdateRelease {
 }
 
 /// Result of selecting the best eligible update across stable and optional beta channels.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct UpdateFeedSelection {
     /// Selected eligible release, if any is newer than `current` and satisfies `min_os`.
     pub release: Option<UpdateRelease>,

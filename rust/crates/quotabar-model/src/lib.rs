@@ -83,7 +83,8 @@ pub mod compat {
 }
 
 /// High-level standalone quota refresh lifecycle phase.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum RefreshPhase {
     /// Initial load before the first quota snapshot arrives.
     Loading,

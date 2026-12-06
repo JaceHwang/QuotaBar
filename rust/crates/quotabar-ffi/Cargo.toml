@@ -13,6 +13,10 @@ crate-type = ["rlib", "staticlib"]
 [dependencies]
 quotabar-model.workspace = true
 quotabar-policy.workspace = true
+quotabar-runtime.workspace = true
+quotabar-store.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

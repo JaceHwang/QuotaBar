@@ -125,7 +125,8 @@ pub enum ObservationSource {
 
 /// Sequenced, epoch-tagged quota observation consumed by [`QuotaExperienceEngine`] and
 /// [`crate::warning::QuotaWarningEngine`].
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct QuotaObservation {
     /// Account/session epoch identifier.
     pub epoch: String,
@@ -233,7 +234,8 @@ impl ExperienceState {
 }
 
 /// Emitted Bank credit expiry event.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BankExpiryEvent {
     /// Deterministic SHA-256 identity key for the credit group.
     pub key: String,
@@ -246,7 +248,8 @@ pub struct BankExpiryEvent {
 }
 
 /// Events detected during a single [`QuotaExperienceEngine::observe`] call.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ExperienceUpdate {
     /// Window IDs (`"primary"`, `"secondary"`) whose quota recovery was confirmed.
     pub recoveries: Vec<String>,

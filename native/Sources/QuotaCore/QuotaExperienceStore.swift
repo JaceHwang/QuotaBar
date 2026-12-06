@@ -1,24 +1,31 @@
 import Foundation
 
 public final class QuotaExperienceStore {
+    private struct LoadRequest: Encodable { let path: String }
+    private struct LoadResponse: Decodable {
+        let state: ExperienceState
+        let corrupted: Bool
+    }
+    private struct SaveRequest: Encodable { let path: String; let state: ExperienceState }
+
     private let url: URL
     public private(set) var corrupted = false
+
     public init(url: URL) { self.url = url }
+
     public func load() -> ExperienceState {
-        guard FileManager.default.fileExists(atPath: url.path) else { return ExperienceState() }
-        do {
-            let state = try JSONDecoder().decode(ExperienceState.self, from: Data(contentsOf: url))
-            guard state.schema == 1, !state.epoch.isEmpty, state.receipts.count <= 2048 else { throw CocoaError(.coderReadCorrupt) }
-            return state
-        } catch {
-            corrupted = true
-            // Preserve evidence without overwriting any older recovery copy.
-            try? FileManager.default.moveItem(at: url, to: url.appendingPathExtension("\(UUID().uuidString).corrupt"))
+        guard let res = try? RustFFI.invoke(
+            "store.experience.load",
+            LoadRequest(path: url.path),
+            as: LoadResponse.self
+        ) else {
             return ExperienceState()
         }
+        corrupted = res.corrupted
+        return res.state
     }
+
     public func save(_ state: ExperienceState) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(state).write(to: url, options: .atomic)
+        _ = try RustFFI.invoke("store.experience.save", SaveRequest(path: url.path, state: state), as: Bool.self)
     }
 }

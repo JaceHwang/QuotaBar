@@ -1,8 +1,26 @@
-//! Isolated `codex app-server` stdio JSON-RPC client and lifecycle boundary.
+//! Isolated `codex app-server` stdio JSON-RPC client, process-tree supervisor,
+//! and restricted synchronous HTTPS adapter for `QuotaBar`.
 //!
-//! By design, this crate uses lightweight standard-library threads and bounded
-//! queues rather than a heavy async runtime (`tokio`), and never scans or
-//! interacts with host desktop windows.
+//! By design, this crate uses lightweight standard-library threads (`std::thread`),
+//! `std::sync::mpsc`, and synchronous OS-native TLS rather than a heavy async
+//! runtime (`tokio`), and never scans or interacts with host desktop windows.
+
+pub mod client;
+pub mod error;
+pub mod http;
+pub mod process_tree;
+pub mod protocol;
+
+pub use client::{AppServerClient, AppServerConfig, DEFAULT_RESTART_DELAYS_MS, EventCallback};
+pub use error::{HttpError, RuntimeError};
+pub use http::{
+    HttpResponse, HttpSecurityPolicy, MAX_BARK_REQUEST_BYTES, MAX_BARK_RESPONSE_BYTES,
+    MAX_DOWNLOAD_REDIRECTS, MAX_UPDATE_FEED_BYTES, RestrictedHttpClient, RestrictedUpdateTransport,
+    UpdateFeedFetchResult,
+};
+pub use protocol::{
+    AppServerProtocol, JsonRpcSequencer, LineBuffer, MAX_LINE_BYTES, ProtocolOutput, RuntimeEvent,
+};
 
 use quotabar_model::RefreshPhase;
 use quotabar_policy::allows_automatic_refresh;

@@ -4,6 +4,8 @@ import contextlib,hashlib,json,os,pathlib,plistlib,shutil,subprocess,sys,tempfil
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 # Keep all fixture installs isolated while production builds retain a fixed global target.
 fixture_build=ROOT/'.dist/mac-update-helper-fixtures'
+if not (ROOT/'rust/target/ffi/libquotabar_ffi.a').is_file():
+    subprocess.run(['bash',str(ROOT/'scripts/build-rust-ffi.sh'),'debug'],check=True)
 subprocess.run(['xcrun','swift','build','--package-path',str(ROOT/'native'),'--scratch-path',str(fixture_build),'--product','QuotaBarUpdater','-Xswiftc','-DQUOTABAR_UPDATE_TESTING'],check=True)
 HELPER=fixture_build/'debug/QuotaBarUpdater'
 if len(sys.argv)>1:

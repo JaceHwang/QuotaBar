@@ -1,20 +1,18 @@
 import Foundation
+
 public final class QuotaWarningStore {
+    private struct LoadRequest: Encodable { let path: String }
+    private struct SaveRequest: Encodable { let path: String; let state: QuotaWarningState }
+
     private let url: URL
     public init(url: URL) { self.url = url }
+
     public func load() -> QuotaWarningState {
-        guard FileManager.default.fileExists(atPath: url.path) else { return QuotaWarningState() }
-        do {
-            let state = try JSONDecoder().decode(QuotaWarningState.self, from: Data(contentsOf: url))
-            guard state.schema == 1, state.periods.count <= 2 else { throw CocoaError(.coderReadCorrupt) }
-            return state
-        } catch {
-            try? FileManager.default.moveItem(at: url, to: url.appendingPathExtension("\(UUID()).corrupt"))
-            return QuotaWarningState()
-        }
+        (try? RustFFI.invoke("store.warning.load", LoadRequest(path: url.path), as: QuotaWarningState.self))
+            ?? QuotaWarningState()
     }
+
     public func save(_ state: QuotaWarningState) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(state).write(to: url, options: .atomic)
+        _ = try RustFFI.invoke("store.warning.save", SaveRequest(path: url.path, state: state), as: Bool.self)
     }
 }
