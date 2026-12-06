@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+repo_root=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
+if ! command -v cargo >/dev/null 2>&1; then
+  if [ -n "${HOME:-}" ] && { [ -x "$HOME/.cargo/bin/cargo" ] || [ -x "$HOME/.cargo/bin/cargo.exe" ]; }; then
+    PATH="$HOME/.cargo/bin:$PATH"
+    export PATH
+  fi
+fi
+cd "$repo_root/rust"
+status=0
+cargo fmt --all -- --check || status=$?
+cargo clippy --workspace --all-targets -- -D warnings || status=$?
+cargo test --workspace || status=$?
+exit "$status"
