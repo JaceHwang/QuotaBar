@@ -1,25 +1,55 @@
 //! Pure deterministic state machines and business policies for `QuotaBar`.
 //!
-//! Subsequent phases migrate refresh scheduling/backoff, detail card
-//! interaction state, warning/dynamic-reminder rules, notification routing, and
-//! formatting logic into this crate with zero platform or I/O dependencies.
+//! Strictly zero-I/O and zero-`unsafe`: owns refresh scheduling/backoff,
+//! `QuotaWarningEngine`, `NotificationPolicy`, `NotificationPresentation`,
+//! `MessageCenter` rules, `QuotaExperience`, `Bark`, `UpdateFeed`,
+//! `TrustedUpdateRelease`, and `BetaConsent`.
 
-use quotabar_model::RefreshPhase;
+pub mod bark;
+pub mod beta_consent;
+pub mod experience;
+pub mod message_center;
+pub mod notification_policy;
+pub mod presentation;
+pub mod refresh;
+pub mod trusted_release;
+pub mod update_feed;
+pub mod warning;
 
-/// Normal background refresh interval in seconds after a successful quota read.
-pub const STEADY_REFRESH_INTERVAL_SECS: u64 = 60;
-
-/// Maximum exponential failure backoff interval in seconds.
-pub const MAX_BACKOFF_INTERVAL_SECS: u64 = 300;
-
-/// Returns whether background automatic polling is allowed in the given phase.
-#[must_use]
-pub const fn allows_automatic_refresh(phase: RefreshPhase) -> bool {
-    matches!(
-        phase,
-        RefreshPhase::Loading | RefreshPhase::Ready | RefreshPhase::Offline
-    )
-}
+pub use bark::{BarkEventIdentity, BarkPayload, BarkPayloadError, BarkPreferences, BarkResponse};
+pub use beta_consent::{BetaChannelPersistence, BetaConsent};
+pub use experience::{
+    BankExpiryEvent, BankFieldState, BankReceipt, ExperienceState, ExperienceUpdate,
+    ObservationSource, QuotaExperienceEngine, QuotaExperiencePreferences, QuotaMood,
+    QuotaObservation,
+};
+pub use message_center::{
+    MessageCenterDocument, MessageCenterKey, MessageCenterRecord, MessageCenterRules,
+};
+pub use notification_policy::{
+    LegacyNotificationPreferences, NotificationCategory, NotificationChannel, NotificationDecision,
+    NotificationDeliveryMode, NotificationDeliverySnapshot, NotificationPolicy,
+    NotificationPolicyMigration, NotificationPolicyPreferences,
+};
+pub use presentation::{
+    ExperienceCopy, ExperienceNotification, ExperienceNotificationKind,
+    ExperienceNotificationQueue, NotificationPresentationPreferences,
+    NotificationPresentationState, NotificationUnreadItem,
+};
+pub use refresh::{
+    MAX_BACKOFF_INTERVAL_SECS, RefreshState, STEADY_REFRESH_INTERVAL_SECS, allows_automatic_refresh,
+};
+pub use trusted_release::{
+    MAX_DOWNLOAD_BYTES, MAX_PROVENANCE_BYTES, MAX_RELEASE_JSON_BYTES, MAX_TAG_JSON_BYTES,
+    TrustedReleaseError, TrustedUpdateRelease, UpdateAsset, allowed_download_redirect,
+    verify_provenance_bytes,
+};
+pub use update_feed::{
+    UpdateFeed, UpdateFeedError, UpdateFeedSelection, UpdateRelease, UpdateReminderPolicy,
+};
+pub use warning::{
+    QuotaWarningEngine, QuotaWarningEvent, QuotaWarningPeriodState, QuotaWarningState,
+};
 
 #[cfg(test)]
 mod tests {

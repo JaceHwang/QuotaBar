@@ -9,6 +9,9 @@ description = "Pure deterministic state machines, refresh scheduling, and notifi
 
 [dependencies]
 quotabar-model.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 
 [lints]
 workspace = true

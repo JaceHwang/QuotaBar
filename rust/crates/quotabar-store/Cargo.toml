@@ -9,6 +9,10 @@ description = "Schema-compatible local persistence and atomic write storage boun
 
 [dependencies]
 quotabar-model.workspace = true
+quotabar-policy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 
 [lints]
 workspace = true
