@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.8.0](https://github.com/JaceHwang/QuotaBar/compare/v1.7.0...v1.8.0) (2026-12-08)
+
+
+### Features
+
+* **core:** implement Rust model, policy, and store crates (phase 2) ([#98](https://github.com/JaceHwang/QuotaBar/issues/98)) ([63d7c47](https://github.com/JaceHwang/QuotaBar/commit/63d7c47ff9e247f5493f86ec0b319a9183b523c3))
+* **runtime:** implement Rust runtime, C-ABI FFI, and macOS core cutover ([#99](https://github.com/JaceHwang/QuotaBar/issues/99)) ([b5adc73](https://github.com/JaceHwang/QuotaBar/commit/b5adc73f03ed57ad77990a2baf9e22e9b261ff12))
+* **settings:** enable official website link on macOS and Windows ([#89](https://github.com/JaceHwang/QuotaBar/issues/89)) ([de41c68](https://github.com/JaceHwang/QuotaBar/commit/de41c6835db5e448845d5d3da8aeecf6e2be548c))
+* **updater:** replace Windows setup helper with native Rust binary ([#97](https://github.com/JaceHwang/QuotaBar/issues/97)) ([0adfe04](https://github.com/JaceHwang/QuotaBar/commit/0adfe049da37bda96f91f5bae384b1732b82d7c0))
+* **win:** rewrite Windows app in native Rust/Win32 and retire .NET ([#100](https://github.com/JaceHwang/QuotaBar/issues/100)) ([96c08da](https://github.com/JaceHwang/QuotaBar/commit/96c08da67ee2a615d52be8aececa11b5823790b2))
+
+
+### Bug Fixes
+
+* **win:** align Win32 visual UI with WPF and macOS design ([#103](https://github.com/JaceHwang/QuotaBar/issues/103)) ([e0e1831](https://github.com/JaceHwang/QuotaBar/commit/e0e18317cf472e0205841a23b483d02c1c27fa69))
+
 ## [1.7.0](https://github.com/JaceHwang/QuotaBar/compare/v1.6.0...v1.7.0) (2026-11-16)
 
 
