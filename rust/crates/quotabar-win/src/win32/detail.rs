@@ -740,16 +740,17 @@ fn paint_detail_surface(
                 let accent = row
                     .accent_remaining_percent
                     .map_or(fg, |pct| readable_quota_accent(pct, state.dark));
-                // Split into countdown prefix and optional parenthesized date line (ASCII or CJK).
-                let (line1, line2) = if let Some(paren_idx) = row.value.find(['(', '（']) {
-                    (
-                        row.value[..paren_idx].trim(),
-                        Some(row.value[paren_idx..].trim()),
-                    )
-                } else {
-                    (row.value.as_str(), None)
-                };
-                let segments = QuotaCountdownSegmenter::segments(line1);
+                // Segment the full value first so `QuotaCountdownSegmenter` recognizes reset prefixes,
+                // then lift a trailing parenthesized date segment onto line 2.
+                let mut segments = QuotaCountdownSegmenter::segments(&row.value);
+                let line2 = segments
+                    .last()
+                    .is_some_and(|seg| {
+                        seg.role == QuotaCountdownSegmentRole::Plain
+                            && seg.text.trim_start().starts_with(['(', '（'])
+                    })
+                    .then(|| segments.pop().map(|seg| seg.text.trim().to_owned()))
+                    .flatten();
                 let mut total_w = 0;
                 let seg_widths: Vec<(i32, bool)> = segments
                     .iter()
@@ -762,7 +763,7 @@ fn paint_detail_surface(
                     })
                     .collect();
                 let line1_y = if line2.is_some() {
-                    row_y + s(4.0)
+                    row_y + s(3.0)
                 } else {
                     row_y + (rh - s(20.0)) / 2
                 };
@@ -783,11 +784,11 @@ fn paint_detail_surface(
                     );
                     cur_x += sw;
                 }
-                if let Some(date_line) = line2 {
+                if let Some(date_line) = line2.as_deref() {
                     surface.draw_text(
                         date_line,
                         val_x,
-                        row_y + s(24.0),
+                        row_y + s(23.0),
                         val_w,
                         s(16.0),
                         font_small,
