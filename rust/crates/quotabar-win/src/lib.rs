@@ -10,11 +10,14 @@
 //! Only the `#[cfg(windows)]` [`win32`] boundary permits `unsafe`, and every `unsafe`
 //! block carries a `// SAFETY:` comment enforced by clippy.
 
+pub mod assets;
 pub mod coordinator;
 pub mod health;
 pub mod notifications;
 pub mod paths;
+pub mod png_codec;
 pub mod secrets;
+pub mod theme;
 pub mod updates;
 pub mod view_model;
 

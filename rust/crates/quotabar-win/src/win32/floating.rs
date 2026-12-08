@@ -1,6 +1,16 @@
 //! Frameless, topmost, no-activate transparent floating bar (`WS_EX_LAYERED | WS_EX_NOACTIVATE
-//! | WS_EX_TOOLWINDOW | WS_EX_TOPMOST`) with dirty-diff redraws, Per-Monitor DPI scaling,
-//! 4px drag threshold + position persistence, hover close button, and click/right-click routing.
+//! | WS_EX_TOOLWINDOW | WS_EX_TOPMOST`) matching `FloatingWindow.cs` & macOS visual design.
+//!
+//! Renders the bundled circular `quota-icon-{light,dark}.png` (or vector `QuotaMoodView` battery
+//! mascot in mood mode), dynamic-width period/percentage/reset rows, unread indicator dot,
+//! and Ghost-styled hover close button.
+
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    clippy::similar_names
+)]
 
 use std::ffi::c_void;
 use std::mem::{size_of, zeroed};
@@ -10,7 +20,7 @@ use std::sync::mpsc;
 use quotabar_model::Point;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, DeleteObject,
+    DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, DeleteObject,
 };
 use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
@@ -24,12 +34,15 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
+use crate::assets;
+use crate::theme::{TactileButtonState, TactileButtonVariant, UiTheme};
 use crate::view_model::{AppCommand, FloatingRenderState, RgbColor};
 use crate::win32::dib::LayeredSurface;
 use crate::win32::platform::{
     create_ui_font, current_hinstance, cursor_pos, dpi_scale_for_window, to_wide, window_rect,
     work_area_for_point,
 };
+use crate::win32::widgets::{UiRect, draw_mood_mascot, draw_tactile_button};
 
 const FLOATING_CLASS: &str = "QuotaBarFloatingWindow";
 
@@ -50,7 +63,8 @@ struct FloatingWindowState {
     mouse_down_pos: Option<Point>,
     window_origin: Option<Point>,
     dragging: bool,
-    close_rect_px: (i32, i32, i32, i32),
+    close_rect_px: UiRect,
+    close_hovered: bool,
 }
 
 /// Manages the native Win32 layered floating bar window.
@@ -80,18 +94,8 @@ impl FloatingWindow {
         // SAFETY: Registering our unique window class name.
         let _ = unsafe { RegisterClassExW(&raw const wc) };
 
-        let state = Box::new(FloatingWindowState {
-            tx,
-            tracking_leave: false,
-            mouse_down_pos: None,
-            window_origin: None,
-            dragging: false,
-            close_rect_px: (0, 0, 0, 0),
-        });
-        let state_ptr = Box::into_raw(state);
-
         let title = to_wide("QuotaBar");
-        // SAFETY: Creating a top-most, no-activate, tool-window layered popup HWND.
+        // SAFETY: Creating a hidden layered topmost tool window with no activation.
         let hwnd = unsafe {
             CreateWindowExW(
                 WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
@@ -100,7 +104,7 @@ impl FloatingWindow {
                 WS_POPUP,
                 0,
                 0,
-                220,
+                280,
                 36,
                 null_mut(),
                 null_mut(),
@@ -108,8 +112,19 @@ impl FloatingWindow {
                 null_mut(),
             )
         };
+
+        let state = Box::new(FloatingWindowState {
+            tx,
+            tracking_leave: false,
+            mouse_down_pos: None,
+            window_origin: None,
+            dragging: false,
+            close_rect_px: UiRect::empty(),
+            close_hovered: false,
+        });
+        let state_ptr = Box::into_raw(state);
         if !hwnd.is_null() {
-            // SAFETY: Storing our owned `FloatingWindowState` pointer in `GWLP_USERDATA`.
+            // SAFETY: Storing `FloatingWindowState` pointer in `GWLP_USERDATA`.
             unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, state_ptr as isize) };
         }
 
@@ -122,31 +137,31 @@ impl FloatingWindow {
         }
     }
 
-    /// Underlying Win32 window handle.
+    /// Underlying `HWND`.
     #[must_use]
     pub const fn hwnd(&self) -> HWND {
         self.hwnd
     }
 
-    /// Whether the floating bar is currently visible.
+    /// Whether the floating window is currently visible.
     #[must_use]
     pub const fn is_visible(&self) -> bool {
         self.visible
     }
 
-    /// Forces a repaint on the next render call (e.g. after `WM_DPICHANGED`).
+    /// Forces the next `render` call to repaint even if state is unchanged (e.g. after DPI change).
     pub fn invalidate_cache(&mut self) {
         self.last_state = None;
     }
 
-    /// Renders `state` onto the layered window only when dirty, or hides it when disabled.
+    /// Renders `state` if dirty, updating the layered BGRA surface and position.
     pub fn render(&mut self, state: &FloatingRenderState) {
         if self.hwnd.is_null() {
             return;
         }
         if !state.visible {
             if self.visible {
-                // SAFETY: Hiding our owned floating window.
+                // SAFETY: Hiding our owned layered window.
                 unsafe { ShowWindow(self.hwnd, SW_HIDE) };
                 self.visible = false;
             }
@@ -159,44 +174,53 @@ impl FloatingWindow {
         }
 
         let scale = dpi_scale_for_window(self.hwnd);
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let width_px = (f64::from(state.logical_width) * scale).round() as i32;
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let height_px = (f64::from(state.logical_height) * scale).round() as i32;
+        let close_hovered = if self.state_ptr.is_null() {
+            false
+        } else {
+            // SAFETY: `self.state_ptr` is owned by `self` on the UI thread.
+            unsafe { (*self.state_ptr).close_hovered }
+        };
 
-        let desired_x = state.saved_x.map_or(f64::from(i32::MAX), f64::from);
-        let desired_y = state.saved_y.map_or(0.0, f64::from);
-        let work = work_area_for_point(Point::new(desired_x, desired_y));
-        let target_x = state.saved_x.map_or_else(
-            || work.x + work.width - f64::from(width_px) - 24.0 * scale,
-            f64::from,
-        );
-        let target_y = state
-            .saved_y
-            .map_or_else(|| work.y + 24.0 * scale, f64::from);
-        let clamped = work.clamp(
-            target_x,
-            target_y,
-            f64::from(width_px),
-            f64::from(height_px),
-        );
-        #[allow(clippy::cast_possible_truncation)]
-        let (pos_x, pos_y) = (clamped.x.round() as i32, clamped.y.round() as i32);
-        self.last_pos = (pos_x, pos_y);
+        let Some((surface, close_rect)) =
+            render_floating_surface_with_layout(state, scale, close_hovered)
+        else {
+            return;
+        };
 
-        if let Some(mut surface) = LayeredSurface::new(width_px, height_px) {
-            let close_rect = paint_floating_surface(&mut surface, state, scale);
-            if !self.state_ptr.is_null() {
-                // SAFETY: `state_ptr` is uniquely owned by `self` and accessed on the UI thread.
-                unsafe { (*self.state_ptr).close_rect_px = close_rect };
+        if !self.state_ptr.is_null() {
+            // SAFETY: `self.state_ptr` is owned by `self` and accessed only on the UI thread.
+            unsafe {
+                (*self.state_ptr).close_rect_px = close_rect;
             }
-            surface.present_to_layered_window(self.hwnd, pos_x, pos_y, state.window_alpha);
         }
 
+        let width_px = surface.width();
+        let height_px = surface.height();
+
+        let (pos_x, pos_y) = if let (Some(sx), Some(sy)) = (state.saved_x, state.saved_y) {
+            let work = work_area_for_point(Point::new(f64::from(sx), f64::from(sy)));
+            let clamped = work.clamp(
+                f64::from(sx),
+                f64::from(sy),
+                f64::from(width_px),
+                f64::from(height_px),
+            );
+            (clamped.x.round() as i32, clamped.y.round() as i32)
+        } else {
+            let work = work_area_for_point(Point::new(f64::from(i32::MAX / 2), 0.0));
+            let margin = (24.0 * scale).round();
+            let dx = (work.x + work.width - f64::from(width_px) - margin).max(work.x);
+            let dy = work.y + margin;
+            (dx.round() as i32, dy.round() as i32)
+        };
+        self.last_pos = (pos_x, pos_y);
+
+        surface.present_to_layered_window(self.hwnd, pos_x, pos_y, state.window_alpha);
+
         if !self.visible {
-            // SAFETY: Showing the layered floating window without stealing focus.
+            // SAFETY: Showing our owned layered window without stealing focus.
             unsafe { ShowWindow(self.hwnd, SW_SHOWNOACTIVATE) };
-            // SAFETY: Ensuring topmost Z-order without activating or moving.
+            // SAFETY: Ensuring topmost Z-order without activating or resizing.
             unsafe {
                 SetWindowPos(
                     self.hwnd,
@@ -231,34 +255,64 @@ impl Drop for FloatingWindow {
     }
 }
 
+/// Renders the floating bar into an off-screen `LayeredSurface` for both live presentation and CI screenshots.
+#[must_use]
+pub fn render_floating_surface(state: &FloatingRenderState, scale: f64) -> Option<LayeredSurface> {
+    render_floating_surface_with_layout(state, scale, false).map(|(surface, _)| surface)
+}
+
 #[allow(clippy::too_many_lines)]
-fn paint_floating_surface(
-    surface: &mut LayeredSurface,
+fn render_floating_surface_with_layout(
     state: &FloatingRenderState,
     scale: f64,
-) -> (i32, i32, i32, i32) {
+    close_hovered: bool,
+) -> Option<(LayeredSurface, UiRect)> {
+    let s = |v: f64| -> i32 { (v * scale).round() as i32 };
+    let font_regular = create_ui_font(s(12.5), false, true);
+    let font_bold = create_ui_font(s(13.5), true, false);
+    let font_reset = create_ui_font(s(12.0), false, false);
+
+    // Measure text accurately using a tiny scratch surface so width never clips CJK/English rows.
+    let probe = LayeredSurface::new(16, 16)?;
+    let (label_w, pct_w, content_w) = if let Some(phase_text) = &state.phase_text {
+        let pw = probe.measure_text_width(phase_text, font_regular);
+        (s(50.0), s(42.0), pw + s(8.0))
+    } else {
+        let mut max_label = s(48.0);
+        let mut max_pct = s(42.0);
+        let mut max_reset = s(72.0);
+        for row in &state.rows {
+            max_label =
+                max_label.max(probe.measure_text_width(&row.period_label, font_regular) + s(8.0));
+            max_pct = max_pct.max(probe.measure_text_width(&row.percent_text, font_bold) + s(6.0));
+            max_reset =
+                max_reset.max(probe.measure_text_width(&row.reset_text, font_reset) + s(4.0));
+        }
+        (max_label, max_pct, max_label + max_pct + max_reset)
+    };
+
+    let icon_size = s(24.0);
+    let icon_x = s(8.0);
+    let text_left = icon_x + icon_size + s(8.0);
+    let close_w = s(22.0);
+    let desired_w = (text_left + content_w + close_w + s(10.0)).clamp(s(220.0), s(440.0));
+    let height_px = s(f64::from(state.logical_height.max(36)));
+
+    let mut surface = LayeredSurface::new(desired_w, height_px)?;
     let w = surface.width();
     let h = surface.height();
-    let s = |v: f64| -> i32 {
-        #[allow(clippy::cast_possible_truncation)]
-        let px = (v * scale).round() as i32;
-        px
-    };
+    let theme = UiTheme::for_mode(state.dark);
 
     let surface_bg = if state.dark {
         RgbColor::new(22, 24, 30)
     } else {
         RgbColor::new(255, 255, 255)
     };
-    let text_color = if state.dark {
-        RgbColor::new(244, 246, 252)
-    } else {
-        RgbColor::new(20, 24, 36)
-    };
+    let text_color = theme.fg;
     let border_color = if state.dark {
         RgbColor::new(72, 78, 92)
     } else {
-        RgbColor::new(210, 216, 228)
+        RgbColor::new(212, 218, 228)
     };
 
     // Keep at least alpha=2 so layered hit-testing still receives pointer hover/clicks at 100% transparency.
@@ -273,38 +327,48 @@ fn paint_floating_surface(
             h,
             radius,
             border_color,
-            state.background_alpha.min(180),
+            state.background_alpha.min(185),
         );
     }
 
-    let icon_size = s(24.0);
-    let icon_x = s(7.0);
+    // Left icon: official circular quota-icon PNG or cute QuotaMoodView battery character.
     let icon_y = (h - icon_size) / 2;
-    surface.draw_mood_icon(
-        icon_x,
-        icon_y,
-        icon_size,
-        state.mood,
-        state.show_mood_character,
-        state.celebrating,
-        state.dark,
-    );
+    if state.show_mood_character {
+        draw_mood_mascot(
+            &mut surface,
+            icon_x,
+            icon_y,
+            icon_size,
+            state.mood,
+            state.celebrating,
+            state.dark,
+        );
+    } else if let Some(img) = assets::quota_icon(state.dark).or_else(assets::application_logo) {
+        surface.blit_rgba(img, icon_x, icon_y, icon_size, icon_size, true, 255);
+    } else {
+        draw_mood_mascot(
+            &mut surface,
+            icon_x,
+            icon_y,
+            icon_size,
+            state.mood,
+            state.celebrating,
+            state.dark,
+        );
+    }
+
     if state.has_unread {
         surface.fill_circle(
             f64::from(icon_x + icon_size - s(2.0)),
             f64::from(icon_y + s(3.0)),
-            3.0 * scale,
+            2.8 * scale,
             RgbColor::new(255, 140, 0),
             255,
         );
     }
 
-    let font_regular = create_ui_font(s(12.0), false, true);
-    let font_bold = create_ui_font(s(13.0), true, false);
-    let text_left = icon_x + icon_size + s(8.0);
-    let close_w = s(22.0);
-    let close_rect = (w - close_w - s(4.0), (h - close_w) / 2, close_w, close_w);
-    let text_right = close_rect.0 - s(4.0);
+    let close_rect = UiRect::new(w - close_w - s(5.0), (h - close_w) / 2, close_w, close_w);
+    let text_right = close_rect.x - s(4.0);
     let text_w = (text_right - text_left).max(40);
 
     if let Some(phase_text) = &state.phase_text {
@@ -320,11 +384,10 @@ fn paint_floating_surface(
         );
     } else {
         let row_count = i32::try_from(state.rows.len().max(1)).unwrap_or(1);
-        let row_h = (h - s(4.0)) / row_count;
+        let pad_v = s(2.0);
+        let row_h = (h - pad_v * 2) / row_count;
         for (idx, row) in state.rows.iter().enumerate() {
-            let ry = s(2.0) + i32::try_from(idx).unwrap_or(0) * row_h;
-            let label_w = s(44.0);
-            let pct_w = s(38.0);
+            let ry = pad_v + i32::try_from(idx).unwrap_or(0) * row_h;
             surface.draw_text(
                 &row.period_label,
                 text_left,
@@ -353,7 +416,7 @@ fn paint_floating_surface(
                 ry,
                 reset_w,
                 row_h,
-                font_regular,
+                font_reset,
                 text_color,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
             );
@@ -362,17 +425,21 @@ fn paint_floating_surface(
 
     if state.show_close_button {
         let close_font = create_ui_font(s(16.0), false, false);
-        surface.draw_text(
+        draw_tactile_button(
+            &mut surface,
+            close_rect,
             "×",
-            close_rect.0,
-            close_rect.1,
-            close_rect.2,
-            close_rect.3,
             close_font,
-            text_color,
-            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+            TactileButtonVariant::Ghost,
+            if close_hovered {
+                TactileButtonState::Hover
+            } else {
+                TactileButtonState::Normal
+            },
+            state.dark,
+            scale,
         );
-        // SAFETY: Deleting temporary GDI font created above.
+        // SAFETY: Deleting temporary GDI close font created above.
         unsafe { DeleteObject(close_font) };
     }
 
@@ -380,8 +447,10 @@ fn paint_floating_surface(
     unsafe { DeleteObject(font_regular) };
     // SAFETY: Deleting temporary GDI fonts created above.
     unsafe { DeleteObject(font_bold) };
+    // SAFETY: Deleting temporary GDI fonts created above.
+    unsafe { DeleteObject(font_reset) };
 
-    close_rect
+    Some((surface, close_rect))
 }
 
 #[allow(clippy::too_many_lines)]
@@ -402,6 +471,10 @@ unsafe extern "system" fn floating_wnd_proc(
 
     match msg {
         WM_MOUSEMOVE => {
+            let lx = i32::from((lparam & 0xFFFF) as i16);
+            let ly = i32::from(((lparam >> 16) & 0xFFFF) as i16);
+            state.close_hovered = state.close_rect_px.contains(lx, ly);
+
             if !state.tracking_leave {
                 let mut tme = TRACKMOUSEEVENT {
                     cbSize: u32::try_from(size_of::<TRACKMOUSEEVENT>()).unwrap_or(0),
@@ -434,7 +507,6 @@ unsafe extern "system" fn floating_wnd_proc(
                     let desired_y = origin.y + dy;
                     let work = work_area_for_point(Point::new(desired_x, desired_y));
                     let clamped = work.clamp(desired_x, desired_y, rect.width, rect.height);
-                    #[allow(clippy::cast_possible_truncation)]
                     let (nx, ny) = (clamped.x.round() as i32, clamped.y.round() as i32);
                     // SAFETY: Repositioning layered floating window during drag.
                     unsafe {
@@ -454,18 +526,16 @@ unsafe extern "system" fn floating_wnd_proc(
         }
         WM_MOUSELEAVE => {
             state.tracking_leave = false;
+            state.close_hovered = false;
             let _ = state
                 .tx
                 .send(FloatingUiEvent::Command(AppCommand::FloatingHover(false)));
             0
         }
         WM_LBUTTONDOWN => {
-            #[allow(clippy::cast_possible_truncation)]
             let lx = i32::from((lparam & 0xFFFF) as i16);
-            #[allow(clippy::cast_possible_truncation)]
             let ly = i32::from(((lparam >> 16) & 0xFFFF) as i16);
-            let (cx, cy, cw, ch) = state.close_rect_px;
-            if lx >= cx && lx <= cx + cw && ly >= cy && ly <= cy + ch {
+            if state.close_rect_px.contains(lx, ly) {
                 let _ = state
                     .tx
                     .send(FloatingUiEvent::Command(AppCommand::FloatingClose));

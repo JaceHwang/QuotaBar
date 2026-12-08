@@ -1,79 +1,176 @@
-//! Native Win32 Message Center window using a virtual `SysListView32` (`LVS_OWNERDATA`)
-//! for O(1) instant rendering of 10,000+ local notification history records.
+//! Custom-painted double-buffered Win32 Message Center window matching `MessageCenterWindow.cs`
+//! and macOS `AppKit` `MessageCenterView.swift`.
+//!
+//! Uses O(1) virtualized viewport rendering over arbitrary-length message histories (10,000+ rows
+//! render only the ~8 visible cards per frame), rounded card rows with unread shadows & blue
+//! selection borders, rich right detail pane, tactile pill buttons, and dark/light theme parity.
+
+#![allow(
+    clippy::many_single_char_names,
+    clippy::too_many_arguments,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    clippy::cast_possible_wrap,
+    clippy::similar_names,
+    clippy::too_many_lines
+)]
 
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
 use std::sync::mpsc;
 
-use quotabar_model::{QuotaLocalization, TimeZoneOffset, UtcTimestamp};
-use quotabar_policy::{
-    MessageCenterKey, MessageCenterRecord, NotificationCategory, NotificationChannel,
-};
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use quotabar_model::{CodexDisplayLanguage, QuotaLocalization, TimeZoneOffset, UtcTimestamp};
+use quotabar_policy::{MessageCenterRecord, NotificationCategory, NotificationChannel};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateSolidBrush, DeleteObject, HBRUSH, HFONT, InvalidateRect,
+    BeginPaint, DT_CALCRECT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER,
+    DT_WORDBREAK, DeleteObject, EndPaint, InvalidateRect, PAINTSTRUCT,
 };
-use windows_sys::Win32::UI::Controls::{
-    LVCF_SUBITEM, LVCF_TEXT, LVCF_WIDTH, LVCOLUMNW, LVIF_TEXT, LVM_INSERTCOLUMNW,
-    LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMCOUNT, LVN_GETDISPINFOW, LVN_ITEMCHANGED,
-    LVS_EX_DOUBLEBUFFER, LVS_EX_FULLROWSELECT, LVS_OWNERDATA, LVS_REPORT, LVS_SHOWSELALWAYS,
-    LVS_SINGLESEL, NMHDR, NMLISTVIEW, NMLVDISPINFOW,
+use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_DOWN, VK_RETURN, VK_UP,
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BS_PUSHBUTTON, CreateWindowExW, DefWindowProcW, DestroyWindow, ES_MULTILINE, ES_READONLY,
-    GWLP_USERDATA, GetClientRect, GetWindowLongPtrW, IDC_ARROW, LoadCursorW, MoveWindow,
-    RegisterClassExW, SW_HIDE, SW_SHOW, SendMessageW, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowTextW, ShowWindow, WM_CLOSE, WM_COMMAND, WM_NOTIFY, WM_SETFONT, WM_SIZE, WNDCLASSEXW,
-    WS_BORDER, WS_CHILD, WS_EX_CLIENTEDGE, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetClientRect,
+    GetWindowLongPtrW, IDC_ARROW, IDC_HAND, LoadCursorW, RegisterClassExW, SW_HIDE, SW_SHOW,
+    SetCursor, SetForegroundWindow, SetWindowLongPtrW, SetWindowTextW, ShowWindow, WM_CLOSE,
+    WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT,
+    WM_SETCURSOR, WM_SIZE, WNDCLASSEXW, WS_OVERLAPPEDWINDOW,
 };
 
-use crate::view_model::AppCommand;
+use crate::assets;
+use crate::theme::{TactileButtonState, TactileButtonVariant, UiTheme};
+use crate::view_model::{AppCommand, RgbColor};
+use crate::win32::dib::LayeredSurface;
 use crate::win32::platform::{
-    apply_dark_titlebar, create_ui_font, current_hinstance, load_app_icon, to_wide,
+    apply_dark_titlebar, create_ui_font, current_hinstance, dpi_scale_for_window, load_app_icon,
+    to_wide,
+};
+use crate::win32::widgets::{
+    UiRect, draw_card, draw_message_category_icon, draw_slim_scrollbar, draw_tactile_button,
 };
 
 const MESSAGES_CLASS: &str = "QuotaBarMessageCenterWindow";
 
-const ID_LIST: isize = 2001;
-const ID_ALL_READ: isize = 2002;
-const ID_CLEAR_READ: isize = 2003;
-const ID_RETRY: isize = 2004;
-const ID_DETAIL_EDIT: isize = 2005;
-const ID_OPEN_LATEST: isize = 2006;
-const ID_MARK_READ: isize = 2007;
-const ID_DELETE: isize = 2008;
-const ID_UNREAD_LABEL: isize = 2009;
-const ID_FOOTER_LABEL: isize = 2010;
+/// Renderable data snapshot for the Message Center (also used by CI screenshot verification).
+#[derive(Debug, Clone)]
+pub struct MessagesRenderData {
+    /// Ordered local notification history records.
+    pub records: Vec<MessageCenterRecord>,
+    /// Current unread count.
+    pub unread_count: usize,
+    /// Current authentication epoch string.
+    pub current_epoch: String,
+    /// Optional storage error message.
+    pub storage_error: Option<String>,
+    /// Whether any messages are unpersisted in memory.
+    pub has_unpersisted: bool,
+    /// Active dark theme flag.
+    pub dark: bool,
+    /// Local timezone offset for timestamp formatting.
+    pub tz: TimeZoneOffset,
+    /// Active display language.
+    pub language: CodexDisplayLanguage,
+    /// Currently selected row index.
+    pub selected_index: Option<usize>,
+}
 
-struct MessageRowCache {
-    key: MessageCenterKey,
-    status_col: String,
-    title_col: String,
-    date_col: String,
-    detail_text: String,
-    is_unread: bool,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MsgHitTarget {
+    None,
+    AllRead,
+    ClearRead,
+    Retry,
+    Back,
+    OpenLatest,
+    MarkRead,
+    Delete,
+    Row(usize),
+}
+
+struct MessagesLayout {
+    all_read_btn: UiRect,
+    all_read_enabled: bool,
+    clear_read_btn: UiRect,
+    clear_read_enabled: bool,
+    retry_btn: UiRect,
+    back_btn: UiRect,
+    open_latest_btn: UiRect,
+    mark_read_btn: UiRect,
+    mark_read_enabled: bool,
+    delete_btn: UiRect,
+    list_pane: UiRect,
+    detail_pane: UiRect,
+    visible_rows: Vec<(usize, UiRect)>,
+    list_max_scroll: i32,
+}
+
+impl MessagesLayout {
+    fn empty() -> Self {
+        Self {
+            all_read_btn: UiRect::empty(),
+            all_read_enabled: false,
+            clear_read_btn: UiRect::empty(),
+            clear_read_enabled: false,
+            retry_btn: UiRect::empty(),
+            back_btn: UiRect::empty(),
+            open_latest_btn: UiRect::empty(),
+            mark_read_btn: UiRect::empty(),
+            mark_read_enabled: false,
+            delete_btn: UiRect::empty(),
+            list_pane: UiRect::empty(),
+            detail_pane: UiRect::empty(),
+            visible_rows: Vec::new(),
+            list_max_scroll: 0,
+        }
+    }
+
+    fn hit_test(&self, x: i32, y: i32) -> MsgHitTarget {
+        if self.all_read_enabled && self.all_read_btn.contains(x, y) {
+            return MsgHitTarget::AllRead;
+        }
+        if self.clear_read_enabled && self.clear_read_btn.contains(x, y) {
+            return MsgHitTarget::ClearRead;
+        }
+        if self.retry_btn.contains(x, y) {
+            return MsgHitTarget::Retry;
+        }
+        if self.back_btn.contains(x, y) {
+            return MsgHitTarget::Back;
+        }
+        if self.open_latest_btn.contains(x, y) {
+            return MsgHitTarget::OpenLatest;
+        }
+        if self.mark_read_enabled && self.mark_read_btn.contains(x, y) {
+            return MsgHitTarget::MarkRead;
+        }
+        if self.delete_btn.contains(x, y) {
+            return MsgHitTarget::Delete;
+        }
+        if self.list_pane.contains(x, y) {
+            for &(idx, rect) in &self.visible_rows {
+                if rect.contains(x, y) {
+                    return MsgHitTarget::Row(idx);
+                }
+            }
+        }
+        MsgHitTarget::None
+    }
 }
 
 struct MessagesWindowState {
     tx: mpsc::Sender<AppCommand>,
-    rows: Vec<MessageRowCache>,
-    selected_index: Option<usize>,
-    hwnd_unread: HWND,
-    hwnd_all_read: HWND,
-    hwnd_clear_read: HWND,
-    hwnd_retry: HWND,
-    hwnd_list: HWND,
-    hwnd_detail: HWND,
-    hwnd_open_latest: HWND,
-    hwnd_mark_read: HWND,
-    hwnd_delete: HWND,
-    hwnd_footer: HWND,
-    font: HFONT,
-    bg_brush: HBRUSH,
+    data: MessagesRenderData,
+    list_scroll_px: i32,
+    showing_detail_compact: bool,
+    hovered: MsgHitTarget,
+    pressed: MsgHitTarget,
+    tracking_leave: bool,
+    layout: MessagesLayout,
 }
 
-/// Manages the native Win32 virtual-list Message Center window.
+/// Manages the native Win32 custom-painted Message Center window.
 pub struct MessageCenterWindow {
     hwnd: HWND,
     state_ptr: *mut MessagesWindowState,
@@ -81,14 +178,11 @@ pub struct MessageCenterWindow {
 }
 
 impl MessageCenterWindow {
-    /// Creates the hidden Message Center window with virtual `LVS_OWNERDATA` list view.
+    /// Creates the hidden Message Center window.
     #[must_use]
-    #[allow(clippy::too_many_lines)]
     pub fn new(tx: mpsc::Sender<AppCommand>) -> Self {
         let hinst = current_hinstance();
         let class_name = to_wide(MESSAGES_CLASS);
-        // SAFETY: Creating a solid background brush for the window class.
-        let bg_brush = unsafe { CreateSolidBrush(0x00F6_F7F9) };
 
         // SAFETY: `WNDCLASSEXW` is a plain POD struct valid when zeroed.
         let mut wc: WNDCLASSEXW = unsafe { zeroed() };
@@ -97,7 +191,6 @@ impl MessageCenterWindow {
         wc.hInstance = hinst;
         wc.hIcon = load_app_icon(32);
         wc.hIconSm = load_app_icon(16);
-        wc.hbrBackground = bg_brush;
         wc.lpszClassName = class_name.as_ptr();
         // SAFETY: Loading standard arrow cursor.
         wc.hCursor = unsafe { LoadCursorW(null_mut(), IDC_ARROW) };
@@ -123,148 +216,30 @@ impl MessageCenterWindow {
             )
         };
 
-        let font = create_ui_font(15, false, false);
-        let hwnd_unread = create_child(
-            hwnd,
-            "STATIC",
-            "Unread (0)",
-            WS_CHILD | WS_VISIBLE,
-            0,
-            ID_UNREAD_LABEL,
-            font,
-        );
-        let hwnd_all_read = create_child(
-            hwnd,
-            "BUTTON",
-            "Mark all read",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | (BS_PUSHBUTTON as u32),
-            0,
-            ID_ALL_READ,
-            font,
-        );
-        let hwnd_clear_read = create_child(
-            hwnd,
-            "BUTTON",
-            "Clear read",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | (BS_PUSHBUTTON as u32),
-            0,
-            ID_CLEAR_READ,
-            font,
-        );
-        let hwnd_retry = create_child(
-            hwnd,
-            "BUTTON",
-            "Retry storage",
-            WS_CHILD | WS_TABSTOP | (BS_PUSHBUTTON as u32),
-            0,
-            ID_RETRY,
-            font,
-        );
-        let hwnd_list = create_child(
-            hwnd,
-            "SysListView32",
-            "",
-            WS_CHILD
-                | WS_VISIBLE
-                | WS_BORDER
-                | WS_TABSTOP
-                | LVS_REPORT
-                | LVS_OWNERDATA
-                | LVS_SINGLESEL
-                | LVS_SHOWSELALWAYS,
-            WS_EX_CLIENTEDGE,
-            ID_LIST,
-            font,
-        );
-        let hwnd_detail = create_child(
-            hwnd,
-            "EDIT",
-            "",
-            WS_CHILD
-                | WS_VISIBLE
-                | WS_BORDER
-                | WS_VSCROLL
-                | (ES_MULTILINE as u32)
-                | (ES_READONLY as u32),
-            WS_EX_CLIENTEDGE,
-            ID_DETAIL_EDIT,
-            font,
-        );
-        let hwnd_open_latest = create_child(
-            hwnd,
-            "BUTTON",
-            "View current quota",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | (BS_PUSHBUTTON as u32),
-            0,
-            ID_OPEN_LATEST,
-            font,
-        );
-        let hwnd_mark_read = create_child(
-            hwnd,
-            "BUTTON",
-            "Mark as read",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | (BS_PUSHBUTTON as u32),
-            0,
-            ID_MARK_READ,
-            font,
-        );
-        let hwnd_delete = create_child(
-            hwnd,
-            "BUTTON",
-            "Delete",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | (BS_PUSHBUTTON as u32),
-            0,
-            ID_DELETE,
-            font,
-        );
-        let hwnd_footer = create_child(
-            hwnd,
-            "STATIC",
-            "",
-            WS_CHILD | WS_VISIBLE,
-            0,
-            ID_FOOTER_LABEL,
-            font,
-        );
-
-        if !hwnd_list.is_null() {
-            let ex_style = LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER;
-            // SAFETY: Setting extended ListView styles on our owned SysListView32 control.
-            unsafe {
-                SendMessageW(
-                    hwnd_list,
-                    LVM_SETEXTENDEDLISTVIEWSTYLE,
-                    ex_style as WPARAM,
-                    isize::try_from(ex_style).unwrap_or(0),
-                )
-            };
-            insert_column(hwnd_list, 0, "", 32);
-            insert_column(hwnd_list, 1, "Message", 210);
-            insert_column(hwnd_list, 2, "Time", 120);
-        }
-
         let state = Box::new(MessagesWindowState {
             tx,
-            rows: Vec::new(),
-            selected_index: None,
-            hwnd_unread,
-            hwnd_all_read,
-            hwnd_clear_read,
-            hwnd_retry,
-            hwnd_list,
-            hwnd_detail,
-            hwnd_open_latest,
-            hwnd_mark_read,
-            hwnd_delete,
-            hwnd_footer,
-            font,
-            bg_brush,
+            data: MessagesRenderData {
+                records: Vec::new(),
+                unread_count: 0,
+                current_epoch: String::new(),
+                storage_error: None,
+                has_unpersisted: false,
+                dark: false,
+                tz: TimeZoneOffset::UTC,
+                language: CodexDisplayLanguage::English,
+                selected_index: None,
+            },
+            list_scroll_px: 0,
+            showing_detail_compact: false,
+            hovered: MsgHitTarget::None,
+            pressed: MsgHitTarget::None,
+            tracking_leave: false,
+            layout: MessagesLayout::empty(),
         });
         let state_ptr = Box::into_raw(state);
         if !hwnd.is_null() {
             // SAFETY: Storing `MessagesWindowState` pointer in `GWLP_USERDATA`.
             unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, state_ptr as isize) };
-            layout_children(hwnd, state_ptr);
         }
 
         Self {
@@ -279,10 +254,12 @@ impl MessageCenterWindow {
         if self.hwnd.is_null() {
             return;
         }
-        // SAFETY: Showing and focusing our owned Message Center window.
+        // SAFETY: Showing our owned Message Center window.
         unsafe { ShowWindow(self.hwnd, SW_SHOW) };
         // SAFETY: Bringing window to foreground on explicit user open.
         let _ = unsafe { SetForegroundWindow(self.hwnd) };
+        // SAFETY: Invalidating client area so the first frame paints immediately.
+        unsafe { InvalidateRect(self.hwnd, null(), 0) };
         self.visible = true;
     }
 
@@ -292,8 +269,7 @@ impl MessageCenterWindow {
         self.visible
     }
 
-    /// Synchronizes virtual list items, localized labels, unread count, and detail pane.
-    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+    /// Synchronizes records, unread count, localization, and repaints cleanly.
     pub fn refresh(
         &mut self,
         records: &[MessageCenterRecord],
@@ -311,119 +287,32 @@ impl MessageCenterWindow {
         apply_dark_titlebar(self.hwnd, dark);
 
         let title = copy.text("Messages", "消息提醒", "訊息提醒");
-        set_text(self.hwnd, &format!("QuotaBar — {title}"));
+        let wide_title = to_wide(&format!("QuotaBar — {title}"));
+        // SAFETY: Updating top-level window caption.
+        unsafe { SetWindowTextW(self.hwnd, wide_title.as_ptr()) };
 
         // SAFETY: `state_ptr` is owned by `self` and accessed only on the UI thread.
         let state = unsafe { &mut *self.state_ptr };
         let prev_key = state
+            .data
             .selected_index
-            .and_then(|i| state.rows.get(i))
+            .and_then(|i| state.data.records.get(i))
             .map(|r| r.key.clone());
 
-        state.rows.clear();
-        state.rows.reserve(records.len());
-        for record in records {
-            let is_unread = record.read_at_milliseconds.is_none();
-            let ts = UtcTimestamp::from_millis(record.created_at_milliseconds).to_civil(tz);
-            let date_col = format!(
-                "{:04}/{:02}/{:02} {:02}:{:02}",
-                ts.year, ts.month, ts.day, ts.hour, ts.minute
-            );
-            let status_col = if is_unread { "●" } else { "" }.to_owned();
-            let detail_text = format_message_detail(record, &date_col, current_epoch, *copy);
-            state.rows.push(MessageRowCache {
-                key: record.key.clone(),
-                status_col,
-                title_col: record.title.clone(),
-                date_col,
-                detail_text,
-                is_unread,
-            });
-        }
+        state.data.records = records.to_vec();
+        state.data.unread_count = unread_count;
+        current_epoch.clone_into(&mut state.data.current_epoch);
+        state.data.storage_error = storage_error.map(str::to_owned);
+        state.data.has_unpersisted = has_unpersisted;
+        state.data.dark = dark;
+        state.data.tz = tz;
+        state.data.language = copy.language;
+        state.data.selected_index = prev_key
+            .and_then(|k| state.data.records.iter().position(|r| r.key == k))
+            .or_else(|| (!state.data.records.is_empty()).then_some(0));
 
-        state.selected_index = prev_key
-            .and_then(|k| state.rows.iter().position(|r| r.key == k))
-            .or_else(|| (!state.rows.is_empty()).then_some(0));
-
-        set_text(
-            state.hwnd_unread,
-            &format!("{} ({unread_count})", copy.text("Unread", "未读", "未讀")),
-        );
-        set_text(
-            state.hwnd_all_read,
-            copy.text("Mark all read", "全部已读", "全部已讀"),
-        );
-        set_text(
-            state.hwnd_clear_read,
-            copy.text("Clear read", "清理已读", "清理已讀"),
-        );
-        set_text(
-            state.hwnd_retry,
-            copy.text("Retry storage", "重试存储", "重試儲存"),
-        );
-        set_text(
-            state.hwnd_open_latest,
-            copy.text("View current quota", "查看当前额度", "查看目前額度"),
-        );
-        set_text(
-            state.hwnd_mark_read,
-            copy.text("Mark as read", "标为已读", "標為已讀"),
-        );
-        set_text(state.hwnd_delete, copy.text("Delete", "删除", "刪除"));
-
-        let footer_text = if let Some(err) = storage_error {
-            format!(
-                "{} {err}",
-                copy.text(
-                    "Message storage unavailable. Original file preserved;",
-                    "消息存储不可用，原文件已保留；",
-                    "訊息儲存無法使用，原檔案已保留；"
-                )
-            )
-        } else if has_unpersisted {
-            copy.text(
-                "Some messages are temporary. Retry storage to save them.",
-                "部分消息尚未保存，请重试存储。",
-                "部分訊息尚未儲存，請重試儲存。",
-            )
-            .to_owned()
-        } else {
-            copy.text(
-                "Saved locally · history is not automatically deleted",
-                "保存在本机 · 历史消息不自动删除",
-                "儲存在本機 · 歷史訊息不自動刪除",
-            )
-            .to_owned()
-        };
-        set_text(state.hwnd_footer, &footer_text);
-
-        // SAFETY: Toggling retry button visibility based on storage error presence.
-        unsafe {
-            ShowWindow(
-                state.hwnd_retry,
-                if storage_error.is_some() {
-                    SW_SHOW
-                } else {
-                    SW_HIDE
-                },
-            )
-        };
-        // SAFETY: Enabling/disabling Mark all read button.
-        unsafe {
-            EnableWindow(
-                state.hwnd_all_read,
-                i32::from(storage_error.is_none() && unread_count > 0),
-            )
-        };
-
-        // Update virtual list item count in O(1) time (instant even for 10,000+ rows).
-        let count = state.rows.len();
-        // SAFETY: `LVM_SETITEMCOUNT` updates the virtual list count without allocating per-item memory.
-        unsafe { SendMessageW(state.hwnd_list, LVM_SETITEMCOUNT, count, 0) };
-        // SAFETY: Invalidating list view to repaint updated display strings.
-        unsafe { InvalidateRect(state.hwnd_list, null(), 1) };
-
-        sync_selected_detail(state, *copy);
+        // SAFETY: Triggering double-buffered repaint.
+        unsafe { InvalidateRect(self.hwnd, null(), 0) };
     }
 
     /// Hides the Message Center window without destroying it.
@@ -446,248 +335,754 @@ impl Drop for MessageCenterWindow {
             self.hwnd = null_mut();
         }
         if !self.state_ptr.is_null() {
-            // SAFETY: Reclaiming boxed state and releasing GDI font/brush.
-            let state = unsafe { Box::from_raw(self.state_ptr) };
-            if !state.font.is_null() {
-                // SAFETY: Deleting owned GDI font.
-                unsafe { DeleteObject(state.font) };
-            }
-            if !state.bg_brush.is_null() {
-                // SAFETY: Deleting owned background brush.
-                unsafe { DeleteObject(state.bg_brush) };
-            }
+            // SAFETY: Reclaiming boxed state.
+            let _ = unsafe { Box::from_raw(self.state_ptr) };
             self.state_ptr = null_mut();
         }
     }
 }
 
-fn format_message_detail(
-    record: &MessageCenterRecord,
-    date_col: &str,
-    current_epoch: &str,
-    copy: QuotaLocalization,
-) -> String {
-    let read_status = if record.read_at_milliseconds.is_none() {
-        copy.text("Unread", "未读", "未讀")
-    } else {
-        copy.text("Read", "已读", "已讀")
-    };
-    let category = match record.category {
-        NotificationCategory::QuotaExhausted => {
-            copy.text("Quota exhausted", "额度耗尽", "額度耗盡")
-        }
-        NotificationCategory::QuotaRecovered => {
-            copy.text("Quota recovered", "额度恢复", "額度恢復")
-        }
-        NotificationCategory::QuotaLow => copy.text("Quota low", "额度偏低", "額度偏低"),
-        NotificationCategory::BankExpiring72h | NotificationCategory::BankExpiring24h => {
-            copy.text("Bank expiry", "Bank 到期提醒", "Bank 到期提醒")
-        }
-        NotificationCategory::UpdateAvailable => {
-            copy.text("Update available", "软件有新版本", "軟體有新版本")
-        }
-    };
-    let channels: Vec<&str> = NotificationChannel::ALL
-        .iter()
-        .filter(|ch| record.channels.contains(ch))
-        .map(|ch| match ch {
-            NotificationChannel::Bubble => copy.text("Bubble", "气泡通知", "氣泡通知"),
-            NotificationChannel::System => copy.text("System", "系统通知", "系統通知"),
-            NotificationChannel::Mobile => copy.text("Mobile", "手机推送", "手機推播"),
-        })
-        .collect();
-    let mut lines = vec![
-        record.title.clone(),
-        format!("{date_col} · {read_status}"),
-        format!("{}{category}", copy.text("Category: ", "类别：", "類別：")),
-        format!(
-            "{}{}",
-            copy.text("Configured channels: ", "提醒渠道：", "提醒管道："),
-            channels.join(" · ")
-        ),
-    ];
-    if record
-        .key
-        .epoch
-        .as_deref()
-        .is_some_and(|e| e != current_epoch)
-    {
-        lines.push(
-            copy.text(
-                "Earlier session · recorded quota snapshot",
-                "历史会话 · 以下为当时的额度记录",
-                "歷史工作階段 · 以下為當時的額度記錄",
-            )
-            .to_owned(),
-        );
-    }
-    lines.push(String::new());
-    lines.push(record.body.replace('\n', "\r\n"));
-    lines.push(String::new());
-    lines.push(
-        copy.text(
-            "This is the message as recorded at the time. View current quota for the latest status.",
-            "以上为消息产生时的记录，最新状态请查看当前额度。",
-            "以上為訊息產生時的記錄，最新狀態請查看目前額度。",
-        )
-        .to_owned(),
+/// Renders the Message Center window to an off-screen `LayeredSurface` for CI screenshot verification.
+#[must_use]
+pub fn render_messages_surface(
+    data: &MessagesRenderData,
+    logical_w: f64,
+    logical_h: f64,
+    scale: f64,
+) -> Option<LayeredSurface> {
+    let w_px = (logical_w * scale).round() as i32;
+    let h_px = (logical_h * scale).round() as i32;
+    let mut surface = LayeredSurface::new(w_px, h_px)?;
+    let _ = paint_messages_surface(
+        &mut surface,
+        data,
+        0,
+        false,
+        MsgHitTarget::None,
+        MsgHitTarget::None,
+        scale,
     );
-    lines.join("\r\n")
+    Some(surface)
 }
 
-fn sync_selected_detail(state: &MessagesWindowState, copy: QuotaLocalization) {
-    if let Some(row) = state.selected_index.and_then(|i| state.rows.get(i)) {
-        set_text(state.hwnd_detail, &row.detail_text);
-        // SAFETY: Enabling open-latest action button for the selected row.
-        unsafe { EnableWindow(state.hwnd_open_latest, 1) };
-        // SAFETY: Toggling mark-read button based on row unread status.
-        unsafe { EnableWindow(state.hwnd_mark_read, i32::from(row.is_unread)) };
-        // SAFETY: Enabling delete action button for the selected row.
-        unsafe { EnableWindow(state.hwnd_delete, 1) };
+fn btn_state(
+    target: MsgHitTarget,
+    enabled: bool,
+    hovered: MsgHitTarget,
+    pressed: MsgHitTarget,
+) -> TactileButtonState {
+    if !enabled {
+        TactileButtonState::Disabled
+    } else if pressed == target {
+        TactileButtonState::Pressed
+    } else if hovered == target {
+        TactileButtonState::Hover
     } else {
-        set_text(
-            state.hwnd_detail,
-            copy.text(
-                "Select a message to view details",
-                "选择消息查看详情",
-                "選取訊息查看詳細內容",
-            ),
-        );
-        // SAFETY: Disabling open-latest button when nothing is selected.
-        unsafe { EnableWindow(state.hwnd_open_latest, 0) };
-        // SAFETY: Disabling mark-read button when nothing is selected.
-        unsafe { EnableWindow(state.hwnd_mark_read, 0) };
-        // SAFETY: Disabling delete button when nothing is selected.
-        unsafe { EnableWindow(state.hwnd_delete, 0) };
+        TactileButtonState::Normal
     }
 }
 
-fn layout_children(hwnd: HWND, state_ptr: *mut MessagesWindowState) {
-    if state_ptr.is_null() {
-        return;
+fn paint_messages_surface(
+    surface: &mut LayeredSurface,
+    data: &MessagesRenderData,
+    list_scroll_px: i32,
+    showing_detail_compact: bool,
+    hovered: MsgHitTarget,
+    pressed: MsgHitTarget,
+    scale: f64,
+) -> MessagesLayout {
+    let w = surface.width();
+    let h = surface.height();
+    let s = |v: f64| -> i32 { (v * scale).round() as i32 };
+    let theme = UiTheme::for_mode(data.dark);
+    let copy = QuotaLocalization::new(data.language);
+
+    surface.clear(theme.surface.r, theme.surface.g, theme.surface.b, 255);
+
+    let font_brand = create_ui_font(s(15.0), false, true);
+    let font_heading = create_ui_font(s(19.0), false, true);
+    let font_title = create_ui_font(s(18.0), true, false);
+    let font_btn = create_ui_font(s(13.5), false, true);
+    let font_row_bold = create_ui_font(s(13.5), false, true);
+    let font_row_reg = create_ui_font(s(13.5), false, false);
+    let font_body = create_ui_font(s(14.0), false, false);
+    let font_sub = create_ui_font(s(12.0), false, false);
+    let font_small = create_ui_font(s(11.0), false, false);
+
+    let mut layout = MessagesLayout::empty();
+    let pad = s(18.0);
+    let mut y = s(16.0);
+
+    // Header: logo + QuotaBar on left, centered "消息提醒".
+    let logo_sz = s(28.0);
+    if let Some(logo) = assets::application_logo() {
+        surface.blit_rgba(logo, pad, y, logo_sz, logo_sz, false, 255);
     }
-    let mut rc = windows_sys::Win32::Foundation::RECT {
-        left: 0,
-        top: 0,
-        right: 0,
-        bottom: 0,
-    };
-    // SAFETY: Querying client rectangle of our owned window.
-    if unsafe { GetClientRect(hwnd, &raw mut rc) } == 0 {
-        return;
-    }
-    let w = (rc.right - rc.left).max(400);
-    let h = (rc.bottom - rc.top).max(320);
-    // SAFETY: `state_ptr` is valid on the UI thread.
-    let s = unsafe { &*state_ptr };
-
-    let pad = 14;
-    let top_h = 30;
-    let footer_h = 22;
-    let body_top = pad + top_h + 10;
-    let body_h = (h - body_top - footer_h - pad * 2).max(120);
-    let list_w = ((w - pad * 3) * 42) / 100;
-    let detail_x = pad * 2 + list_w;
-    let detail_w = (w - detail_x - pad).max(160);
-    let action_h = 30;
-
-    move_ctl(s.hwnd_unread, pad, pad + 5, 160, 22);
-    move_ctl(s.hwnd_all_read, w - pad - 240, pad, 115, top_h);
-    move_ctl(s.hwnd_clear_read, w - pad - 115, pad, 115, top_h);
-    move_ctl(s.hwnd_retry, pad + 170, pad, 120, top_h);
-
-    move_ctl(s.hwnd_list, pad, body_top, list_w, body_h);
-    move_ctl(
-        s.hwnd_detail,
-        detail_x,
-        body_top,
-        detail_w,
-        (body_h - action_h - 10).max(80),
+    surface.draw_text(
+        "QuotaBar",
+        pad + logo_sz + s(8.0),
+        y,
+        s(140.0),
+        logo_sz,
+        font_brand,
+        theme.fg,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE,
     );
-    let btn_y = body_top + body_h - action_h;
-    move_ctl(s.hwnd_open_latest, detail_x, btn_y, 145, action_h);
-    move_ctl(s.hwnd_mark_read, detail_x + 155, btn_y, 110, action_h);
-    move_ctl(s.hwnd_delete, detail_x + 275, btn_y, 85, action_h);
+    surface.draw_text(
+        copy.text("Messages", "消息提醒", "訊息提醒"),
+        0,
+        y,
+        w,
+        logo_sz,
+        font_heading,
+        theme.fg,
+        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+    );
+    y += logo_sz + s(16.0);
 
-    move_ctl(
-        s.hwnd_footer,
+    // Toolbar: Unread (N) on left; Mark all read + Clear read tactile buttons on right.
+    let toolbar_h = s(36.0);
+    let unread_label = format!(
+        "{} ({})",
+        copy.text("Unread", "未读", "未讀"),
+        data.unread_count
+    );
+    surface.draw_text(
+        &unread_label,
         pad,
-        h - pad - footer_h,
+        y,
+        s(180.0),
+        toolbar_h,
+        font_sub,
+        theme.muted,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+    );
+
+    let all_read_txt = copy.text("Mark all read", "全部已读", "全部已讀");
+    let all_read_w = (surface.measure_text_width(all_read_txt, font_btn) + s(36.0)).max(s(100.0));
+    let all_read_enabled = data.storage_error.is_none() && data.unread_count > 0;
+    layout.all_read_btn = UiRect::new(w - pad - all_read_w, y, all_read_w, toolbar_h);
+    layout.all_read_enabled = all_read_enabled;
+    draw_tactile_button(
+        surface,
+        layout.all_read_btn,
+        all_read_txt,
+        font_btn,
+        TactileButtonVariant::Primary,
+        btn_state(MsgHitTarget::AllRead, all_read_enabled, hovered, pressed),
+        data.dark,
+        scale,
+    );
+
+    let has_read = data
+        .records
+        .iter()
+        .any(|r| r.read_at_milliseconds.is_some());
+    if has_read {
+        let clear_txt = copy.text("Clear read", "清理已读", "清理已讀");
+        let clear_w = (surface.measure_text_width(clear_txt, font_btn) + s(28.0)).max(s(90.0));
+        let clear_enabled = data.storage_error.is_none();
+        layout.clear_read_btn = UiRect::new(
+            layout.all_read_btn.x - clear_w - s(10.0),
+            y,
+            clear_w,
+            toolbar_h,
+        );
+        layout.clear_read_enabled = clear_enabled;
+        draw_tactile_button(
+            surface,
+            layout.clear_read_btn,
+            clear_txt,
+            font_btn,
+            TactileButtonVariant::Secondary,
+            btn_state(MsgHitTarget::ClearRead, clear_enabled, hovered, pressed),
+            data.dark,
+            scale,
+        );
+    }
+
+    y += toolbar_h + s(12.0);
+
+    // Optional storage error banner.
+    if let Some(err) = &data.storage_error {
+        let err_h = s(44.0);
+        let err_rect = UiRect::new(pad, y, w - pad * 2, err_h);
+        draw_card(surface, err_rect, s(9.0), &theme);
+        let retry_txt = copy.text("Retry storage", "重试存储", "重試儲存");
+        let retry_w = (surface.measure_text_width(retry_txt, font_btn) + s(24.0)).max(s(96.0));
+        layout.retry_btn = UiRect::new(
+            err_rect.x + err_rect.w - retry_w - s(8.0),
+            err_rect.y + s(6.0),
+            retry_w,
+            s(32.0),
+        );
+        let msg = format!(
+            "{} {err}",
+            copy.text(
+                "Message storage unavailable. Original file preserved;",
+                "消息存储不可用，原文件已保留；",
+                "訊息儲存無法使用，原檔案已保留；"
+            )
+        );
+        surface.draw_text(
+            &msg,
+            err_rect.x + s(12.0),
+            err_rect.y,
+            (layout.retry_btn.x - err_rect.x - s(20.0)).max(80),
+            err_h,
+            font_small,
+            theme.fg,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+        );
+        draw_tactile_button(
+            surface,
+            layout.retry_btn,
+            retry_txt,
+            font_btn,
+            TactileButtonVariant::Secondary,
+            btn_state(MsgHitTarget::Retry, true, hovered, pressed),
+            data.dark,
+            scale,
+        );
+        y += err_h + s(10.0);
+    }
+
+    let compact = f64::from(w) / scale < 740.0;
+    let show_detail_only = compact && showing_detail_compact && data.selected_index.is_some();
+    if show_detail_only {
+        let back_txt = copy.text("← Back to list", "← 返回列表", "← 返回清單");
+        let back_w = (surface.measure_text_width(back_txt, font_btn) + s(24.0)).max(s(104.0));
+        layout.back_btn = UiRect::new(pad, y, back_w, s(32.0));
+        draw_tactile_button(
+            surface,
+            layout.back_btn,
+            back_txt,
+            font_btn,
+            TactileButtonVariant::Secondary,
+            btn_state(MsgHitTarget::Back, true, hovered, pressed),
+            data.dark,
+            scale,
+        );
+        y += s(40.0);
+    }
+
+    let footer_h = s(30.0);
+    let body_top = y;
+    let body_h = (h - body_top - footer_h - s(10.0)).max(s(140.0));
+    let body_w = (w - pad * 2).max(s(240.0));
+
+    let gap = s(12.0);
+    let (list_rect, detail_rect) = if compact {
+        if show_detail_only {
+            (UiRect::empty(), UiRect::new(pad, body_top, body_w, body_h))
+        } else {
+            (UiRect::new(pad, body_top, body_w, body_h), UiRect::empty())
+        }
+    } else {
+        let lw = (f64::from(body_w) * 0.38).round() as i32;
+        let dw = (body_w - lw - gap).max(s(160.0));
+        (
+            UiRect::new(pad, body_top, lw, body_h),
+            UiRect::new(pad + lw + gap, body_top, dw, body_h),
+        )
+    };
+    layout.list_pane = list_rect;
+    layout.detail_pane = detail_rect;
+
+    // Left virtualized card list pane (O(1) visible-row loop!).
+    if list_rect.w > 0 && list_rect.h > 0 {
+        surface.fill_round_rect(
+            list_rect.x,
+            list_rect.y,
+            list_rect.w,
+            list_rect.h,
+            s(4.0),
+            theme.surface,
+            255,
+        );
+        surface.stroke_round_rect(
+            list_rect.x,
+            list_rect.y,
+            list_rect.w,
+            list_rect.h,
+            s(4.0),
+            theme.card_border,
+            theme.card_border_alpha + 24,
+        );
+
+        let card_h = s(76.0);
+        let card_gap = s(8.0);
+        let row_pitch = card_h + card_gap;
+        let list_pad = s(8.0);
+        let total_list_h =
+            list_pad * 2 + i32::try_from(data.records.len()).unwrap_or(0) * row_pitch;
+        layout.list_max_scroll = (total_list_h - list_rect.h).max(0);
+        let scroll = list_scroll_px.clamp(0, layout.list_max_scroll);
+
+        if data.records.is_empty() {
+            surface.draw_text(
+                copy.text("No messages yet", "暂无消息", "目前沒有訊息"),
+                list_rect.x + s(16.0),
+                list_rect.y + s(20.0),
+                list_rect.w - s(32.0),
+                s(30.0),
+                font_sub,
+                theme.muted,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            );
+        } else {
+            let first_vis = ((scroll - list_pad).max(0) / row_pitch.max(1)) as usize;
+            let max_vis_count = (list_rect.h / row_pitch.max(1)) as usize + 3;
+            let end_vis = (first_vis + max_vis_count).min(data.records.len());
+            let card_w = list_rect.w
+                - list_pad * 2
+                - if layout.list_max_scroll > 0 {
+                    s(8.0)
+                } else {
+                    0
+                };
+
+            for idx in first_vis..end_vis {
+                let record = &data.records[idx];
+                let cy = list_rect.y + list_pad + (idx as i32) * row_pitch - scroll;
+                if cy + card_h < list_rect.y + 1 || cy > list_rect.y + list_rect.h - 1 {
+                    continue;
+                }
+                // Clip cards neatly to the list container.
+                let card_rect = UiRect::new(list_rect.x + list_pad, cy, card_w, card_h);
+                if card_rect.y >= list_rect.y
+                    && card_rect.y + card_rect.h <= list_rect.y + list_rect.h
+                {
+                    layout.visible_rows.push((idx, card_rect));
+                    let is_unread = record.read_at_milliseconds.is_none();
+                    let is_selected = data.selected_index == Some(idx);
+                    let is_hover = hovered == MsgHitTarget::Row(idx);
+                    let card_r = s(10.0);
+
+                    if is_unread && !is_selected {
+                        surface.draw_round_rect_shadow(
+                            card_rect.x,
+                            card_rect.y,
+                            card_rect.w,
+                            card_rect.h,
+                            card_r,
+                            s(1.0),
+                            s(4.0),
+                            22,
+                        );
+                    }
+                    let card_fill = if is_selected {
+                        theme.selected_card_bg
+                    } else if is_unread {
+                        theme.unread_card_bg
+                    } else if is_hover {
+                        if data.dark {
+                            RgbColor::new(40, 42, 48)
+                        } else {
+                            RgbColor::new(248, 249, 252)
+                        }
+                    } else {
+                        theme.surface
+                    };
+                    surface.fill_round_rect(
+                        card_rect.x,
+                        card_rect.y,
+                        card_rect.w,
+                        card_rect.h,
+                        card_r,
+                        card_fill,
+                        255,
+                    );
+                    if is_selected {
+                        surface.stroke_round_rect_thick(
+                            card_rect.x,
+                            card_rect.y,
+                            card_rect.w,
+                            card_rect.h,
+                            card_r,
+                            (1.6 * scale).max(1.2),
+                            theme.selected_border,
+                            255,
+                        );
+                    } else if is_unread {
+                        surface.stroke_round_rect(
+                            card_rect.x,
+                            card_rect.y,
+                            card_rect.w,
+                            card_rect.h,
+                            card_r,
+                            theme.card_border,
+                            28,
+                        );
+                    }
+
+                    // Blue unread dot.
+                    let dot_x = card_rect.x + s(12.0);
+                    let mid_y = card_rect.y + card_rect.h / 2;
+                    if is_unread {
+                        surface.fill_circle(
+                            f64::from(dot_x),
+                            f64::from(mid_y),
+                            3.2 * scale,
+                            theme.unread_dot,
+                            255,
+                        );
+                    }
+
+                    // Category icon.
+                    let icon_sz = s(18.0);
+                    let icon_x = card_rect.x + s(22.0);
+                    draw_message_category_icon(
+                        surface,
+                        record.category,
+                        icon_x,
+                        mid_y - icon_sz / 2,
+                        icon_sz,
+                        theme.unread_dot,
+                    );
+
+                    // Title + summary + timestamp.
+                    let tx = icon_x + icon_sz + s(10.0);
+                    let tw = (card_rect.x + card_rect.w - tx - s(10.0)).max(60);
+                    let title_font = if is_unread {
+                        font_row_bold
+                    } else {
+                        font_row_reg
+                    };
+                    surface.draw_text(
+                        &record.title,
+                        tx,
+                        card_rect.y + s(10.0),
+                        tw,
+                        s(20.0),
+                        title_font,
+                        theme.fg,
+                        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+                    );
+                    let summary = record.body.replace('\n', " ");
+                    surface.draw_text(
+                        &summary,
+                        tx,
+                        card_rect.y + s(32.0),
+                        tw,
+                        s(18.0),
+                        font_small,
+                        theme.muted,
+                        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+                    );
+                    let ts =
+                        UtcTimestamp::from_millis(record.created_at_milliseconds).to_civil(data.tz);
+                    let date_str = format!(
+                        "{:04}/{:02}/{:02} {:02}:{:02}",
+                        ts.year, ts.month, ts.day, ts.hour, ts.minute
+                    );
+                    surface.draw_text(
+                        &date_str,
+                        tx,
+                        card_rect.y + s(52.0),
+                        tw,
+                        s(16.0),
+                        font_small,
+                        theme.muted,
+                        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+                    );
+                }
+            }
+
+            if layout.list_max_scroll > 0 {
+                draw_slim_scrollbar(
+                    surface,
+                    list_rect.x + list_rect.w - s(8.0),
+                    list_rect.y + s(6.0),
+                    list_rect.h - s(12.0),
+                    total_list_h,
+                    scroll,
+                    &theme,
+                    scale,
+                );
+            }
+        }
+    }
+
+    // Right detail pane.
+    if detail_rect.w > 0 && detail_rect.h > 0 {
+        surface.fill_round_rect(
+            detail_rect.x,
+            detail_rect.y,
+            detail_rect.w,
+            detail_rect.h,
+            s(4.0),
+            theme.surface,
+            255,
+        );
+        surface.stroke_round_rect(
+            detail_rect.x,
+            detail_rect.y,
+            detail_rect.w,
+            detail_rect.h,
+            s(4.0),
+            theme.card_border,
+            theme.card_border_alpha + 24,
+        );
+
+        let dx = detail_rect.x + s(24.0);
+        let dw = (detail_rect.w - s(48.0)).max(120);
+        let mut dy = detail_rect.y + s(22.0);
+
+        if let Some(record) = data.selected_index.and_then(|i| data.records.get(i)) {
+            surface.draw_text(
+                &record.title,
+                dx,
+                dy,
+                dw,
+                s(28.0),
+                font_title,
+                theme.fg,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+            );
+            dy += s(36.0);
+
+            let ts = UtcTimestamp::from_millis(record.created_at_milliseconds).to_civil(data.tz);
+            let date_str = format!(
+                "{:04}/{:02}/{:02} {:02}:{:02}",
+                ts.year, ts.month, ts.day, ts.hour, ts.minute
+            );
+            let read_state = if record.read_at_milliseconds.is_none() {
+                copy.text("Unread", "未读", "未讀")
+            } else {
+                copy.text("Read", "已读", "已讀")
+            };
+            surface.draw_text(
+                &format!("{date_str} · {read_state}"),
+                dx,
+                dy,
+                dw,
+                s(20.0),
+                font_sub,
+                theme.muted,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            );
+            dy += s(26.0);
+
+            let cat_label = match record.category {
+                NotificationCategory::QuotaExhausted => {
+                    copy.text("Quota exhausted", "额度耗尽", "額度耗盡")
+                }
+                NotificationCategory::QuotaRecovered => {
+                    copy.text("Quota recovered", "额度恢复", "額度恢復")
+                }
+                NotificationCategory::QuotaLow => copy.text("Quota low", "额度偏低", "額度偏低"),
+                NotificationCategory::BankExpiring72h | NotificationCategory::BankExpiring24h => {
+                    copy.text("Bank expiry", "Bank 到期提醒", "Bank 到期提醒")
+                }
+                NotificationCategory::UpdateAvailable => {
+                    copy.text("Update available", "软件有新版本", "軟體有新版本")
+                }
+            };
+            surface.draw_text(
+                &format!("{}{cat_label}", copy.text("Category: ", "类别：", "類別：")),
+                dx,
+                dy,
+                dw,
+                s(20.0),
+                font_sub,
+                theme.muted,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            );
+            dy += s(24.0);
+
+            if let Some(epoch) = &record.key.epoch
+                && epoch != &data.current_epoch
+            {
+                surface.draw_text(
+                    copy.text(
+                        "Earlier session · recorded quota snapshot",
+                        "历史会话 · 以下为当时的额度记录",
+                        "歷史工作階段 · 以下為當時的額度記錄",
+                    ),
+                    dx,
+                    dy,
+                    dw,
+                    s(20.0),
+                    font_sub,
+                    theme.muted,
+                    DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+                );
+                dy += s(24.0);
+            }
+
+            let channels: Vec<&str> = record
+                .channels
+                .iter()
+                .map(|c| match c {
+                    NotificationChannel::Bubble => copy.text("Bubble", "气泡通知", "氣泡通知"),
+                    NotificationChannel::System => copy.text("System", "系统通知", "系統通知"),
+                    NotificationChannel::Mobile => copy.text("Mobile", "手机推送", "手機推播"),
+                })
+                .collect();
+            surface.draw_text(
+                &format!(
+                    "{}{}",
+                    copy.text("Configured channels: ", "提醒渠道：", "提醒管道："),
+                    channels.join(" · ")
+                ),
+                dx,
+                dy,
+                dw,
+                s(20.0),
+                font_sub,
+                theme.muted,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            );
+            dy += s(30.0);
+
+            // Body text (multi-line wrapped).
+            let body_h = s(52.0);
+            surface.draw_text(
+                &record.body,
+                dx,
+                dy,
+                dw,
+                body_h,
+                font_body,
+                theme.fg,
+                DT_LEFT | DT_WORDBREAK,
+            );
+            dy += s(44.0);
+
+            surface.draw_text(
+                copy.text(
+                    "This is the message as recorded at the time. View current quota for the latest status.",
+                    "以上为消息产生时的记录，最新状态请查看当前额度。",
+                    "以上為訊息產生時的記錄，最新狀態請查看目前額度。",
+                ),
+                dx,
+                dy,
+                dw,
+                s(26.0),
+                font_small,
+                theme.muted,
+                DT_LEFT | DT_WORDBREAK,
+            );
+            dy += s(36.0);
+
+            // Action buttons (Tactile Primary + Secondary).
+            let btn_h = s(38.0);
+            let latest_txt = if record.category == NotificationCategory::UpdateAvailable {
+                copy.text("View update", "查看更新", "查看更新")
+            } else {
+                copy.text("View current quota", "查看当前额度", "查看目前額度")
+            };
+            let latest_w =
+                (surface.measure_text_width(latest_txt, font_btn) + s(38.0)).max(s(132.0));
+            layout.open_latest_btn = UiRect::new(dx, dy, latest_w, btn_h);
+            draw_tactile_button(
+                surface,
+                layout.open_latest_btn,
+                latest_txt,
+                font_btn,
+                TactileButtonVariant::Primary,
+                btn_state(MsgHitTarget::OpenLatest, true, hovered, pressed),
+                data.dark,
+                scale,
+            );
+            dy += btn_h + s(12.0);
+
+            let mark_txt = copy.text("Mark as read", "标为已读", "標為已讀");
+            let mark_w = (surface.measure_text_width(mark_txt, font_btn) + s(38.0)).max(s(110.0));
+            let mark_enabled =
+                record.read_at_milliseconds.is_none() && data.storage_error.is_none();
+            layout.mark_read_btn = UiRect::new(dx, dy, mark_w, btn_h);
+            layout.mark_read_enabled = mark_enabled;
+            draw_tactile_button(
+                surface,
+                layout.mark_read_btn,
+                mark_txt,
+                font_btn,
+                TactileButtonVariant::Primary,
+                btn_state(MsgHitTarget::MarkRead, mark_enabled, hovered, pressed),
+                data.dark,
+                scale,
+            );
+
+            let del_txt = copy.text("Delete", "删除", "刪除");
+            let del_w = (surface.measure_text_width(del_txt, font_btn) + s(32.0)).max(s(84.0));
+            layout.delete_btn = UiRect::new(dx + mark_w + s(10.0), dy, del_w, btn_h);
+            draw_tactile_button(
+                surface,
+                layout.delete_btn,
+                del_txt,
+                font_btn,
+                TactileButtonVariant::Secondary,
+                btn_state(MsgHitTarget::Delete, true, hovered, pressed),
+                data.dark,
+                scale,
+            );
+        } else {
+            surface.draw_text(
+                copy.text(
+                    "Select a message to view details",
+                    "选择消息查看详情",
+                    "選取訊息查看詳細內容",
+                ),
+                dx,
+                dy,
+                dw,
+                s(26.0),
+                font_body,
+                theme.muted,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            );
+        }
+    }
+
+    // Bottom local retention footer.
+    let footer_text = if data.has_unpersisted {
+        copy.text(
+            "Some messages are temporary. Retry storage to save them.",
+            "部分消息尚未保存，请重试存储。",
+            "部分訊息尚未儲存，請重試儲存。",
+        )
+    } else {
+        copy.text(
+            "Saved locally · history is not automatically deleted",
+            "保存在本机 · 历史消息不自动删除",
+            "儲存在本機 · 歷史訊息不自動刪除",
+        )
+    };
+    surface.draw_text(
+        footer_text,
+        pad,
+        h - footer_h - s(4.0),
         w - pad * 2,
         footer_h,
+        font_small,
+        theme.muted,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE,
     );
+
+    // SAFETY: Deleting temporary GDI fonts created above.
+    unsafe { DeleteObject(font_brand) };
+    // SAFETY: Deleting temporary GDI fonts created above.
+    unsafe { DeleteObject(font_heading) };
+    // SAFETY: Deleting temporary GDI fonts created above.
+    unsafe { DeleteObject(font_title) };
+    // SAFETY: Deleting temporary GDI fonts created above.
+    unsafe { DeleteObject(font_btn) };
+    // SAFETY: Deleting temporary GDI fonts created above.
+    unsafe { DeleteObject(font_row_bold) };
+    // SAFETY: Deleting temporary GDI fonts created above.
+    unsafe { DeleteObject(font_row_reg) };
+    // SAFETY: Deleting temporary GDI fonts created above.
+    unsafe { DeleteObject(font_body) };
+    // SAFETY: Deleting temporary GDI fonts created above.
+    unsafe { DeleteObject(font_sub) };
+    // SAFETY: Deleting temporary GDI fonts created above.
+    unsafe { DeleteObject(font_small) };
+
+    layout
 }
 
-fn create_child(
-    parent: HWND,
-    class: &str,
-    text: &str,
-    style: u32,
-    ex_style: u32,
-    id: isize,
-    font: HFONT,
-) -> HWND {
-    let cls = to_wide(class);
-    let wide_text = to_wide(text);
-    // SAFETY: Creating a child Win32 control inside `parent`.
-    let hwnd = unsafe {
-        CreateWindowExW(
-            ex_style,
-            cls.as_ptr(),
-            wide_text.as_ptr(),
-            style,
-            0,
-            0,
-            100,
-            24,
-            parent,
-            id as *mut core::ffi::c_void,
-            current_hinstance(),
-            null_mut(),
-        )
-    };
-    if !hwnd.is_null() && !font.is_null() {
-        // SAFETY: Assigning UI font to the child control.
-        unsafe { SendMessageW(hwnd, WM_SETFONT, font as WPARAM, 1) };
-    }
-    hwnd
-}
-
-fn insert_column(list: HWND, idx: i32, title: &str, width: i32) {
-    let mut wide = to_wide(title);
-    // SAFETY: `LVCOLUMNW` is a plain POD struct valid when zeroed.
-    let mut col: LVCOLUMNW = unsafe { zeroed() };
-    col.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
-    col.cx = width;
-    col.iSubItem = idx;
-    col.pszText = wide.as_mut_ptr();
-    // SAFETY: Inserting a report-mode column into our owned ListView.
-    unsafe {
-        SendMessageW(
-            list,
-            LVM_INSERTCOLUMNW,
-            usize::try_from(idx).unwrap_or(0),
-            (&raw const col) as LPARAM,
-        )
-    };
-}
-
-fn move_ctl(hwnd: HWND, x: i32, y: i32, w: i32, h: i32) {
-    if !hwnd.is_null() {
-        // SAFETY: Repositioning an owned child control.
-        unsafe { MoveWindow(hwnd, x, y, w, h, 1) };
-    }
-}
-
-fn set_text(hwnd: HWND, text: &str) {
-    if !hwnd.is_null() {
-        let wide = to_wide(text);
-        // SAFETY: Setting text on an owned Win32 window/control.
-        unsafe { SetWindowTextW(hwnd, wide.as_ptr()) };
-    }
-}
-
-#[allow(clippy::too_many_lines)]
 unsafe extern "system" fn messages_wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -697,116 +1092,222 @@ unsafe extern "system" fn messages_wnd_proc(
     // SAFETY: Reading `GWLP_USERDATA` stored by `MessageCenterWindow::new`.
     let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *mut MessagesWindowState;
     if ptr.is_null() {
-        // SAFETY: Default window procedure prior to state attachment.
+        // SAFETY: Forwarding messages prior to state attachment.
         return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
     }
-    // SAFETY: `ptr` is valid while `MessageCenterWindow` is alive on the UI thread.
+    // SAFETY: `ptr` remains valid while `MessageCenterWindow` is alive on the UI thread.
     let state = unsafe { &mut *ptr };
 
     match msg {
-        WM_SIZE => {
-            layout_children(hwnd, ptr);
+        WM_ERASEBKGND => 1,
+        WM_PAINT => {
+            // SAFETY: `PAINTSTRUCT` is a plain POD struct valid when zeroed.
+            let mut ps: PAINTSTRUCT = unsafe { zeroed() };
+            // SAFETY: Beginning paint on our owned window.
+            let hdc = unsafe { BeginPaint(hwnd, &raw mut ps) };
+            let mut rc = RECT {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            // SAFETY: Querying client dimensions of our owned window.
+            let _ = unsafe { GetClientRect(hwnd, &raw mut rc) };
+            let w = (rc.right - rc.left).max(1);
+            let h = (rc.bottom - rc.top).max(1);
+            let scale = dpi_scale_for_window(hwnd);
+            if let Some(mut surface) = LayeredSurface::new(w, h) {
+                let layout = paint_messages_surface(
+                    &mut surface,
+                    &state.data,
+                    state.list_scroll_px,
+                    state.showing_detail_compact,
+                    state.hovered,
+                    state.pressed,
+                    scale,
+                );
+                state.list_scroll_px = state.list_scroll_px.clamp(0, layout.list_max_scroll);
+                state.layout = layout;
+                surface.blit_to_hdc(hdc, 0, 0);
+            }
+            // SAFETY: Ending paint on our owned window.
+            unsafe { EndPaint(hwnd, &raw const ps) };
             0
+        }
+        WM_SIZE => {
+            // SAFETY: Invalidating window after resize.
+            unsafe { InvalidateRect(hwnd, null(), 0) };
+            0
+        }
+        WM_SETCURSOR => {
+            if state.hovered != MsgHitTarget::None {
+                // SAFETY: Loading standard hand cursor for interactive controls.
+                let hand = unsafe { LoadCursorW(null_mut(), IDC_HAND) };
+                // SAFETY: Applying hand cursor.
+                unsafe { SetCursor(hand) };
+                return 1;
+            }
+            // SAFETY: Default cursor handling for non-interactive areas.
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+        WM_MOUSEMOVE => {
+            if !state.tracking_leave {
+                let mut tme = TRACKMOUSEEVENT {
+                    cbSize: u32::try_from(size_of::<TRACKMOUSEEVENT>()).unwrap_or(0),
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: hwnd,
+                    dwHoverTime: 0,
+                };
+                // SAFETY: Registering mouse-leave tracking on our owned window.
+                let _ = unsafe { TrackMouseEvent(&raw mut tme) };
+                state.tracking_leave = true;
+            }
+            let x = i32::from((lparam & 0xFFFF) as i16);
+            let y = i32::from(((lparam >> 16) & 0xFFFF) as i16);
+            let next_hover = state.layout.hit_test(x, y);
+            if next_hover != state.hovered {
+                state.hovered = next_hover;
+                // SAFETY: Repainting hover state change.
+                unsafe { InvalidateRect(hwnd, null(), 0) };
+            }
+            0
+        }
+        WM_MOUSELEAVE => {
+            state.tracking_leave = false;
+            state.hovered = MsgHitTarget::None;
+            state.pressed = MsgHitTarget::None;
+            // SAFETY: Repainting after pointer leaves window.
+            unsafe { InvalidateRect(hwnd, null(), 0) };
+            0
+        }
+        WM_LBUTTONDOWN => {
+            let x = i32::from((lparam & 0xFFFF) as i16);
+            let y = i32::from(((lparam >> 16) & 0xFFFF) as i16);
+            state.pressed = state.layout.hit_test(x, y);
+            if state.pressed != MsgHitTarget::None {
+                // SAFETY: Repainting pressed button state.
+                unsafe { InvalidateRect(hwnd, null(), 0) };
+            }
+            0
+        }
+        WM_LBUTTONUP => {
+            let x = i32::from((lparam & 0xFFFF) as i16);
+            let y = i32::from(((lparam >> 16) & 0xFFFF) as i16);
+            let target = state.layout.hit_test(x, y);
+            let was_pressed = state.pressed;
+            state.pressed = MsgHitTarget::None;
+            if target == was_pressed {
+                match target {
+                    MsgHitTarget::AllRead => {
+                        let _ = state.tx.send(AppCommand::MarkAllMessagesRead);
+                    }
+                    MsgHitTarget::ClearRead => {
+                        let _ = state.tx.send(AppCommand::ClearReadMessages);
+                    }
+                    MsgHitTarget::Retry => {
+                        let _ = state.tx.send(AppCommand::RetryMessageStorage);
+                    }
+                    MsgHitTarget::Back => {
+                        state.showing_detail_compact = false;
+                    }
+                    MsgHitTarget::OpenLatest => {
+                        if let Some(rec) = state
+                            .data
+                            .selected_index
+                            .and_then(|i| state.data.records.get(i))
+                        {
+                            let _ = state
+                                .tx
+                                .send(AppCommand::OpenMessageLatest(rec.key.clone()));
+                        }
+                    }
+                    MsgHitTarget::MarkRead => {
+                        if let Some(rec) = state
+                            .data
+                            .selected_index
+                            .and_then(|i| state.data.records.get(i))
+                        {
+                            let _ = state.tx.send(AppCommand::MarkMessageRead(rec.key.clone()));
+                        }
+                    }
+                    MsgHitTarget::Delete => {
+                        if let Some(rec) = state
+                            .data
+                            .selected_index
+                            .and_then(|i| state.data.records.get(i))
+                        {
+                            let _ = state.tx.send(AppCommand::DeleteMessage(rec.key.clone()));
+                        }
+                    }
+                    MsgHitTarget::Row(idx) => {
+                        state.data.selected_index = Some(idx);
+                        state.showing_detail_compact = true;
+                        if let Some(rec) = state.data.records.get(idx) {
+                            let _ = state.tx.send(AppCommand::MarkMessageRead(rec.key.clone()));
+                        }
+                    }
+                    MsgHitTarget::None => {}
+                }
+            }
+            // SAFETY: Repainting after button/card activation.
+            unsafe { InvalidateRect(hwnd, null(), 0) };
+            0
+        }
+        WM_MOUSEWHEEL => {
+            let delta = i32::from(((wparam >> 16) & 0xFFFF) as i16);
+            let step = (54.0 * dpi_scale_for_window(hwnd)).round() as i32;
+            let next = if delta > 0 {
+                state.list_scroll_px.saturating_sub(step)
+            } else {
+                state.list_scroll_px.saturating_add(step)
+            }
+            .clamp(0, state.layout.list_max_scroll);
+            if next != state.list_scroll_px {
+                state.list_scroll_px = next;
+                // SAFETY: Repainting scrolled message list.
+                unsafe { InvalidateRect(hwnd, null(), 0) };
+            }
+            0
+        }
+        WM_KEYDOWN => {
+            let vk = u16::try_from(wparam).unwrap_or(0);
+            if !state.data.records.is_empty() {
+                if vk == VK_UP {
+                    let next = state.data.selected_index.unwrap_or(0).saturating_sub(1);
+                    state.data.selected_index = Some(next);
+                    if let Some(rec) = state.data.records.get(next) {
+                        let _ = state.tx.send(AppCommand::MarkMessageRead(rec.key.clone()));
+                    }
+                    // SAFETY: Repainting selection change.
+                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    return 0;
+                } else if vk == VK_DOWN {
+                    let cur = state.data.selected_index.unwrap_or(0);
+                    let next = (cur + 1).min(state.data.records.len() - 1);
+                    state.data.selected_index = Some(next);
+                    if let Some(rec) = state.data.records.get(next) {
+                        let _ = state.tx.send(AppCommand::MarkMessageRead(rec.key.clone()));
+                    }
+                    // SAFETY: Repainting selection change.
+                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    return 0;
+                } else if vk == VK_RETURN
+                    && let Some(idx) = state.data.selected_index
+                    && let Some(rec) = state.data.records.get(idx)
+                {
+                    state.showing_detail_compact = true;
+                    let _ = state.tx.send(AppCommand::MarkMessageRead(rec.key.clone()));
+                    // SAFETY: Repainting selection activation.
+                    unsafe { InvalidateRect(hwnd, null(), 0) };
+                    return 0;
+                }
+            }
+            // SAFETY: Default keyboard handling.
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
         WM_CLOSE => {
-            // Hide instead of destroying so reopening is instantaneous.
-            // SAFETY: Hiding our owned Message Center window on close button.
+            // SAFETY: Hiding Message Center window instead of destroying on close button.
             unsafe { ShowWindow(hwnd, SW_HIDE) };
-            0
-        }
-        WM_COMMAND => {
-            let id = isize::try_from(wparam & 0xFFFF).unwrap_or(0);
-            match id {
-                ID_ALL_READ => {
-                    let _ = state.tx.send(AppCommand::MarkAllMessagesRead);
-                }
-                ID_CLEAR_READ => {
-                    let _ = state.tx.send(AppCommand::ClearReadMessages);
-                }
-                ID_RETRY => {
-                    let _ = state.tx.send(AppCommand::RetryMessageStorage);
-                }
-                ID_OPEN_LATEST => {
-                    if let Some(row) = state.selected_index.and_then(|i| state.rows.get(i)) {
-                        let _ = state
-                            .tx
-                            .send(AppCommand::OpenMessageLatest(row.key.clone()));
-                    }
-                }
-                ID_MARK_READ => {
-                    if let Some(row) = state.selected_index.and_then(|i| state.rows.get(i)) {
-                        let _ = state.tx.send(AppCommand::MarkMessageRead(row.key.clone()));
-                    }
-                }
-                ID_DELETE => {
-                    if let Some(row) = state.selected_index.and_then(|i| state.rows.get(i)) {
-                        let _ = state.tx.send(AppCommand::DeleteMessage(row.key.clone()));
-                    }
-                }
-                _ => {}
-            }
-            0
-        }
-        WM_NOTIFY => {
-            if lparam == 0 {
-                return 0;
-            }
-            // SAFETY: `lparam` points to a valid `NMHDR` in `WM_NOTIFY`.
-            let hdr = unsafe { *(lparam as *const NMHDR) };
-            if hdr.hwndFrom == state.hwnd_list {
-                if hdr.code == LVN_GETDISPINFOW {
-                    // SAFETY: `LVN_GETDISPINFOW` passes a mutable `NMLVDISPINFOW` pointer.
-                    let info = unsafe { &mut *(lparam as *mut NMLVDISPINFOW) };
-                    if (info.item.mask & LVIF_TEXT) != 0
-                        && !info.item.pszText.is_null()
-                        && info.item.cchTextMax > 0
-                        && let Ok(row_idx) = usize::try_from(info.item.iItem)
-                        && let Some(row) = state.rows.get(row_idx)
-                    {
-                        let text = match info.item.iSubItem {
-                            0 => row.status_col.as_str(),
-                            1 => row.title_col.as_str(),
-                            _ => row.date_col.as_str(),
-                        };
-                        let max_units = usize::try_from(info.item.cchTextMax).unwrap_or(1);
-                        // SAFETY: `pszText` points to a writable buffer of `cchTextMax` UTF-16 units.
-                        let dst =
-                            unsafe { std::slice::from_raw_parts_mut(info.item.pszText, max_units) };
-                        dst.fill(0);
-                        for (slot, unit) in dst
-                            .iter_mut()
-                            .take(max_units.saturating_sub(1))
-                            .zip(text.encode_utf16())
-                        {
-                            *slot = unit;
-                        }
-                    }
-                    return 0;
-                }
-                if hdr.code == LVN_ITEMCHANGED {
-                    // SAFETY: `LVN_ITEMCHANGED` passes a valid `NMLISTVIEW` pointer.
-                    let lv = unsafe { *(lparam as *const NMLISTVIEW) };
-                    if (lv.uNewState & 0x0002) != 0
-                        && let Ok(idx) = usize::try_from(lv.iItem)
-                        && idx < state.rows.len()
-                    {
-                        state.selected_index = Some(idx);
-                        if let Some(row) = state.rows.get(idx) {
-                            set_text(state.hwnd_detail, &row.detail_text);
-                            // SAFETY: Enabling open-latest action button for selected row.
-                            unsafe { EnableWindow(state.hwnd_open_latest, 1) };
-                            // SAFETY: Enabling mark-read button when selected row is unread.
-                            unsafe { EnableWindow(state.hwnd_mark_read, i32::from(row.is_unread)) };
-                            // SAFETY: Enabling delete button for selected row.
-                            unsafe { EnableWindow(state.hwnd_delete, 1) };
-                            if row.is_unread {
-                                let _ = state.tx.send(AppCommand::MarkMessageRead(row.key.clone()));
-                            }
-                        }
-                    }
-                    return 0;
-                }
-            }
             0
         }
         _ => {
@@ -815,3 +1316,5 @@ unsafe extern "system" fn messages_wnd_proc(
         }
     }
 }
+
+const _: u32 = DT_CALCRECT;
