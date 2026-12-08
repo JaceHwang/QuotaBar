@@ -35,12 +35,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::assets;
-use crate::theme::{TactileButtonState, TactileButtonVariant, UiTheme};
+use crate::theme::{TactileButtonState, TactileButtonVariant, UiTheme, readable_quota_accent};
 use crate::view_model::{AppCommand, FloatingRenderState, RgbColor};
 use crate::win32::dib::LayeredSurface;
 use crate::win32::platform::{
-    create_ui_font, current_hinstance, cursor_pos, dpi_scale_for_window, to_wide, window_rect,
-    work_area_for_point,
+    contains_cjk, create_ui_font, create_ui_font_for_lang, current_hinstance, cursor_pos,
+    dpi_scale_for_window, to_wide, window_rect, work_area_for_point,
 };
 use crate::win32::widgets::{UiRect, draw_mood_mascot, draw_tactile_button};
 
@@ -268,9 +268,14 @@ fn render_floating_surface_with_layout(
     close_hovered: bool,
 ) -> Option<(LayeredSurface, UiRect)> {
     let s = |v: f64| -> i32 { (v * scale).round() as i32 };
-    let font_regular = create_ui_font(s(12.5), false, true);
-    let font_bold = create_ui_font(s(13.5), true, false);
-    let font_reset = create_ui_font(s(12.0), false, false);
+    let cjk = state.phase_text.as_deref().is_some_and(contains_cjk)
+        || state
+            .rows
+            .iter()
+            .any(|r| contains_cjk(&r.period_label) || contains_cjk(&r.reset_text));
+    let font_regular = create_ui_font_for_lang(s(12.5), false, true, cjk);
+    let font_bold = create_ui_font_for_lang(s(13.5), true, false, cjk);
+    let font_reset = create_ui_font_for_lang(s(12.0), false, false, cjk);
 
     // Measure text accurately using a tiny scratch surface so width never clips CJK/English rows.
     let probe = LayeredSurface::new(16, 16)?;
@@ -358,10 +363,15 @@ fn render_floating_surface_with_layout(
     }
 
     if state.has_unread {
+        let dot_x = if state.show_mood_character {
+            f64::from(icon_x + icon_size + s(1.0))
+        } else {
+            f64::from(icon_x + icon_size - s(1.5))
+        };
         surface.fill_circle(
-            f64::from(icon_x + icon_size - s(2.0)),
-            f64::from(icon_y + s(3.0)),
-            2.8 * scale,
+            dot_x,
+            f64::from(icon_y + s(2.5)),
+            2.4 * scale,
             RgbColor::new(255, 140, 0),
             255,
         );
@@ -398,6 +408,12 @@ fn render_floating_surface_with_layout(
                 text_color,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
+            let pct_color = row
+                .percent_text
+                .trim_end_matches('%')
+                .parse::<i32>()
+                .ok()
+                .map_or(row.accent, |pct| readable_quota_accent(pct, state.dark));
             surface.draw_text(
                 &row.percent_text,
                 text_left + label_w,
@@ -405,7 +421,7 @@ fn render_floating_surface_with_layout(
                 pct_w,
                 row_h,
                 font_bold,
-                row.accent,
+                pct_color,
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
             let reset_x = text_left + label_w + pct_w;

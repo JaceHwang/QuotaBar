@@ -50,8 +50,8 @@ use crate::updates::UpdateOperationPhase;
 use crate::view_model::{AppCommand, RgbColor, SettingsPage, SettingsRenderState};
 use crate::win32::dib::LayeredSurface;
 use crate::win32::platform::{
-    apply_dark_titlebar, create_ui_font, current_hinstance, dpi_scale_for_window, from_wide_slice,
-    load_app_icon, to_wide,
+    apply_dark_titlebar, create_ui_font, create_ui_font_for_lang, current_hinstance,
+    dpi_scale_for_window, from_wide_slice, load_app_icon, to_wide,
 };
 use crate::win32::widgets::{
     UiRect, draw_account_circle_icon, draw_bark_bell_icon, draw_bark_phone_illustration, draw_card,
@@ -534,23 +534,23 @@ struct FontSet {
 }
 
 impl FontSet {
-    fn new(scale: f64) -> Self {
+    fn new(scale: f64, cjk: bool) -> Self {
         let s = |v: f64| -> i32 { (v * scale).round().max(8.0) as i32 };
         Self {
-            brand: create_ui_font(s(19.0), true, false),
-            page_title: create_ui_font(s(22.0), true, false),
-            hero_title: create_ui_font(s(21.0), true, false),
-            card_title: create_ui_font(s(15.5), false, true),
-            big_pct: create_ui_font(s(34.0), false, true),
-            nav: create_ui_font(s(13.5), false, false),
-            nav_bold: create_ui_font(s(13.5), true, false),
-            btn: create_ui_font(s(13.5), false, true),
-            btn_sm: create_ui_font(s(12.0), false, true),
-            body: create_ui_font(s(13.5), false, false),
-            body_semi: create_ui_font(s(13.5), false, true),
-            muted: create_ui_font(s(12.0), false, false),
-            small: create_ui_font(s(11.5), false, false),
-            tiny: create_ui_font(s(10.5), false, false),
+            brand: create_ui_font_for_lang(s(19.0), true, false, false),
+            page_title: create_ui_font_for_lang(s(22.0), true, false, cjk),
+            hero_title: create_ui_font_for_lang(s(21.0), true, false, false),
+            card_title: create_ui_font_for_lang(s(15.5), false, true, cjk),
+            big_pct: create_ui_font_for_lang(s(34.0), false, true, false),
+            nav: create_ui_font_for_lang(s(13.5), false, false, cjk),
+            nav_bold: create_ui_font_for_lang(s(13.5), true, false, cjk),
+            btn: create_ui_font_for_lang(s(13.5), false, true, cjk),
+            btn_sm: create_ui_font_for_lang(s(12.0), false, true, cjk),
+            body: create_ui_font_for_lang(s(13.5), false, false, cjk),
+            body_semi: create_ui_font_for_lang(s(13.5), false, true, cjk),
+            muted: create_ui_font_for_lang(s(12.0), false, false, cjk),
+            small: create_ui_font_for_lang(s(11.5), false, false, cjk),
+            tiny: create_ui_font_for_lang(s(10.5), false, false, cjk),
         }
     }
 }
@@ -598,7 +598,8 @@ fn paint_settings_surface(
     let s = |v: f64| -> i32 { (v * scale).round() as i32 };
     let theme = UiTheme::for_mode(vm.dark);
     let copy = QuotaLocalization::new(vm.language);
-    let fonts = FontSet::new(scale);
+    let cjk = vm.language != quotabar_model::CodexDisplayLanguage::English;
+    let fonts = FontSet::new(scale, cjk);
 
     surface.clear(theme.surface.r, theme.surface.g, theme.surface.b, 255);
 
@@ -709,12 +710,12 @@ fn paint_settings_surface(
         theme.card_border_alpha,
     );
 
-    // Sidebar brand header (42×42 logo + bold QuotaBar + muted version).
+    // Sidebar brand header (42×42 theme-aware circular logo + bold QuotaBar + muted version).
     let logo_sz = s(42.0);
     let bx = s(20.0);
     let by = s(24.0);
-    if let Some(logo) = assets::application_logo() {
-        surface.blit_rgba(logo, bx, by, logo_sz, logo_sz, false, 255);
+    if let Some(logo) = assets::quota_icon(vm.dark).or_else(assets::application_logo) {
+        surface.blit_rgba(logo, bx, by, logo_sz, logo_sz, true, 255);
     }
     surface.draw_text(
         "QuotaBar",
@@ -861,7 +862,7 @@ fn paint_account_page(
     );
 
     // Identity Card.
-    let id_h = s(76.0);
+    let id_h = s(68.0);
     let id_card = UiRect::new(x, y, w, id_h);
     draw_card(surface, id_card, s(10.0), theme);
     let pad = s(16.0);
@@ -879,9 +880,9 @@ fn paint_account_page(
     surface.draw_text(
         &vm.account_name,
         id_card.x + pad + icon_sz + s(12.0),
-        id_card.y + s(14.0),
+        id_card.y + s(12.0),
         w / 2,
-        s(24.0),
+        s(22.0),
         fonts.card_title,
         theme.fg,
         DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
@@ -889,18 +890,25 @@ fn paint_account_page(
     surface.draw_text(
         status_line1,
         id_card.x + pad + icon_sz + s(12.0),
-        id_card.y + s(40.0),
+        id_card.y + s(36.0),
         w / 2,
         s(20.0),
         fonts.muted,
         theme.muted,
         DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
     );
-    if !status_line2.is_empty() {
+    let right_badge = if !status_line2.is_empty() {
+        status_line2
+    } else if vm.signed_in && !vm.quota_state_text.is_empty() {
+        vm.quota_state_text.as_str()
+    } else {
+        ""
+    };
+    if !right_badge.is_empty() {
         surface.draw_text(
-            status_line2,
+            right_badge,
             id_card.x + w / 2,
-            id_card.y + s(28.0),
+            id_card.y + (id_h - s(20.0)) / 2,
             w / 2 - pad,
             s(20.0),
             fonts.muted,
@@ -908,7 +916,7 @@ fn paint_account_page(
             DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
         );
     }
-    y += id_h + s(14.0);
+    y += id_h + s(12.0);
 
     // AccountQuotaOverview (5h/7d cards + 7-day Token chart + Bank & Credits card).
     if let Some(overview) = &vm.account_overview {
@@ -934,7 +942,7 @@ fn paint_account_page(
         } else {
             w
         };
-        let metric_h = s(156.0);
+        let metric_h = s(146.0);
         for (idx, win) in overview.quota_windows.iter().enumerate() {
             let mx = if col_w < w {
                 x + (idx as i32) * (col_w + gap)
@@ -1025,7 +1033,7 @@ fn paint_account_page(
         let wide = w >= s(640.0);
         let token_w = if wide { (w * 58) / 100 } else { w };
         let bank_w = if wide { w - token_w - gap } else { w };
-        let details_h = s(234.0);
+        let details_h = s(220.0);
         let token_card = UiRect::new(x, y, token_w, details_h);
         draw_card(surface, token_card, s(10.0), theme);
         if let Some(tok) = &overview.token_usage {
@@ -1055,8 +1063,8 @@ fn paint_account_page(
                 let col_c = tok.days.len() as i32;
                 let cw_day = tw / col_c.max(1);
                 let max_tok = tok.days.iter().map(|d| d.tokens).max().unwrap_or(1).max(1);
-                let chart_top = token_card.y + s(50.0);
-                let max_bar_h = s(106.0);
+                let chart_top = token_card.y + s(46.0);
+                let max_bar_h = s(96.0);
                 let bar_bottom = chart_top + s(18.0) + max_bar_h;
                 for (i, day) in tok.days.iter().enumerate() {
                     let dx = tx + (i as i32) * cw_day;
@@ -1215,11 +1223,11 @@ fn paint_account_page(
             scale,
         );
         layout.push(d_rect, SettingsHit::AccDetails, true);
-        y += btn_h + s(14.0);
+        y += btn_h + s(10.0);
 
         let lo_txt = copy.text("Sign out", "退出账号", "登出帳號");
         let lo_w = (surface.measure_text_width(lo_txt, fonts.btn) + s(28.0)).max(s(90.0));
-        let lo_rect = UiRect::new(x, y, lo_w, btn_h);
+        let lo_rect = UiRect::new(x, y, lo_w, s(32.0));
         draw_tactile_button(
             surface,
             lo_rect,
@@ -1231,7 +1239,7 @@ fn paint_account_page(
             scale,
         );
         layout.push(lo_rect, SettingsHit::AccLogout, true);
-        y += btn_h + s(18.0);
+        y += s(32.0) + s(12.0);
     } else {
         let l_txt = copy.text("Sign in", "登录", "登入");
         let l_w = (surface.measure_text_width(l_txt, fonts.btn) + s(42.0)).max(s(100.0));
@@ -2513,6 +2521,29 @@ fn paint_mobile_page(
         (input_rect.w - s(16.0)).max(20),
         (input_rect.h - s(14.0)).max(14),
     ));
+    // Paint masked bullets or placeholder directly in the DIB (overlaid by live Win32 EDIT when interactive).
+    let (preview_txt, preview_col) = if vm.bark_has_key {
+        ("••••••••••••••••••••••••", theme.fg)
+    } else {
+        (
+            copy.text(
+                "Paste Device Key (not the full URL)",
+                "粘贴 Device Key（不是完整网址）",
+                "貼上 Device Key（不是完整網址）",
+            ),
+            theme.muted,
+        )
+    };
+    surface.draw_text(
+        preview_txt,
+        input_rect.x + s(10.0),
+        input_rect.y,
+        (input_rect.w - s(20.0)).max(20),
+        input_rect.h,
+        fonts.body,
+        preview_col,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+    );
 
     let eye_rect = UiRect::new(ix + input_w + s(8.0), cy, eye_w, input_h);
     draw_tactile_button(
@@ -2911,19 +2942,19 @@ fn paint_about_page(
     let ix = x + pad;
     let iw = w - pad * 2;
 
-    // Card 1: Hero Brand Card (84×84 QuotaBar logo + "QuotaBar  1.7.0" + "你的额度小伙伴").
-    let hero_h = s(112.0);
+    // Card 1: Hero Brand Card (78×78 theme-aware QuotaBar logo + "QuotaBar  1.7.0" + "你的额度小伙伴").
+    let hero_h = s(104.0);
     let hero_card = UiRect::new(x, y, w, hero_h);
     draw_card(surface, hero_card, s(10.0), theme);
-    let logo_sz = s(78.0);
-    if let Some(logo) = assets::application_logo() {
+    let logo_sz = s(74.0);
+    if let Some(logo) = assets::quota_icon(vm.dark).or_else(assets::application_logo) {
         surface.blit_rgba(
             logo,
             ix,
             hero_card.y + (hero_h - logo_sz) / 2,
             logo_sz,
             logo_sz,
-            false,
+            true,
             255,
         );
     }
@@ -3253,11 +3284,11 @@ fn paint_about_page(
     );
     y += beta_h + s(12.0);
 
-    // Card 4: Related Links (GitHub, Report an issue, Official website).
-    let links_h = s(248.0);
+    // Card 4: Related Links (GitHub, Report an issue, Official website in clean 3-column grid).
+    let links_h = s(126.0);
     let links_card = UiRect::new(x, y, w, links_h);
     draw_card(surface, links_card, s(10.0), theme);
-    let mut ly = links_card.y + s(16.0);
+    let mut ly = links_card.y + s(14.0);
     surface.draw_text(
         copy.text("Related links", "相关链接", "相關連結"),
         ix,
@@ -3291,9 +3322,12 @@ fn paint_about_page(
             SettingsHit::LinkWebsite,
         ),
     ];
-    for (title, sub, hit) in links {
-        let bw = (surface.measure_text_width(title, fonts.btn) + s(36.0)).max(s(124.0));
-        let r = UiRect::new(ix, ly, bw, s(36.0));
+    let col_gap = s(12.0);
+    let col_w = (iw - col_gap * 2) / 3;
+    for (idx, (title, sub, hit)) in links.into_iter().enumerate() {
+        let lx = ix + (idx as i32) * (col_w + col_gap);
+        let bw = (surface.measure_text_width(title, fonts.btn) + s(28.0)).clamp(s(108.0), col_w);
+        let r = UiRect::new(lx, ly, bw, s(34.0));
         draw_tactile_button(
             surface,
             r,
@@ -3307,17 +3341,16 @@ fn paint_about_page(
         layout.push(r, hit, true);
         surface.draw_text(
             sub,
-            ix + s(6.0),
-            ly + s(40.0),
-            iw - s(6.0),
-            s(18.0),
-            fonts.muted,
+            lx + s(2.0),
+            ly + s(38.0),
+            col_w - s(4.0),
+            s(20.0),
+            fonts.small,
             theme.muted,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
         );
-        ly += s(66.0);
     }
-    y += links_h + s(16.0);
+    y += links_h + s(14.0);
 
     surface.draw_text(
         copy.text(

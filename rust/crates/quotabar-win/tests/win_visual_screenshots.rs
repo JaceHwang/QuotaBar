@@ -197,7 +197,7 @@ fn sample_detail(dark: bool, language: CodexDisplayLanguage) -> DetailRenderStat
         settings_tooltip: "打开设置".to_owned(),
         resize_tooltip: "拖动调整高度".to_owned(),
         tibo_tooltip: "打开 Tibo 的 X 主页".to_owned(),
-        logical_height: 540.0,
+        logical_height: 600.0,
         anchored_to_floating: true,
     }
 }
@@ -344,12 +344,37 @@ fn sample_settings(
     enabled_channels.insert(NotificationChannel::System);
     enabled_channels.insert(NotificationChannel::Mobile);
 
-    let policy = NotificationPolicyPreferences {
+    let mut policy = NotificationPolicyPreferences {
         enabled_channels: enabled_channels.clone(),
         low_remaining_thresholds: Some(vec![30, 15, 5]),
         bank_expiry_hours: Some(vec![72, 24, 6]),
         ..Default::default()
     };
+    let mut bubble_sys = BTreeSet::new();
+    bubble_sys.insert(NotificationChannel::Bubble);
+    bubble_sys.insert(NotificationChannel::System);
+    policy.rules.insert(
+        NotificationCategory::QuotaExhausted,
+        enabled_channels.clone(),
+    );
+    policy.rules.insert(
+        NotificationCategory::QuotaRecovered,
+        enabled_channels.clone(),
+    );
+    policy
+        .rules
+        .insert(NotificationCategory::QuotaLow, bubble_sys.clone());
+    policy.rules.insert(
+        NotificationCategory::BankExpiring72h,
+        enabled_channels.clone(),
+    );
+    policy.rules.insert(
+        NotificationCategory::BankExpiring24h,
+        enabled_channels.clone(),
+    );
+    policy
+        .rules
+        .insert(NotificationCategory::UpdateAvailable, bubble_sys);
 
     let vm = SettingsRenderState {
         selected_page: page,

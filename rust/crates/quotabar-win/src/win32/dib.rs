@@ -21,9 +21,9 @@ use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT, SIZE};
 use windows_sys::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, BitBlt,
-    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DT_CALCRECT, DT_SINGLELINE, DeleteDC,
-    DeleteObject, DrawTextW, GdiFlush, GetDC, HBITMAP, HDC, HFONT, HGDIOBJ, ReleaseDC, SRCCOPY,
-    SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DT_CALCRECT, DT_NOPREFIX, DT_SINGLELINE,
+    DeleteDC, DeleteObject, DrawTextW, GdiFlush, GetDC, HBITMAP, HDC, HFONT, HGDIOBJ, ReleaseDC,
+    SRCCOPY, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow};
 
@@ -752,7 +752,7 @@ impl LayeredSurface {
                 wide.as_ptr(),
                 i32::try_from(wide.len().saturating_sub(1)).unwrap_or(0),
                 &raw mut rect,
-                DT_CALCRECT | DT_SINGLELINE,
+                DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX,
             )
         };
         // SAFETY: Restoring previous font on our memory DC.
@@ -820,7 +820,7 @@ impl LayeredSurface {
                 wide.as_ptr(),
                 i32::try_from(wide.len().saturating_sub(1)).unwrap_or(0),
                 &raw mut rect,
-                flags,
+                flags | DT_NOPREFIX,
             )
         };
         // SAFETY: Restoring previous font on our memory DC.

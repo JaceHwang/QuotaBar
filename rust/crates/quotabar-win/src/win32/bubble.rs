@@ -35,7 +35,8 @@ use crate::theme::{TactileButtonState, TactileButtonVariant};
 use crate::view_model::{AppCommand, BubbleArtwork, BubbleRenderState, RgbColor};
 use crate::win32::dib::LayeredSurface;
 use crate::win32::platform::{
-    create_ui_font, current_hinstance, dpi_scale_for_window, to_wide, work_area_for_point,
+    contains_cjk, create_ui_font_for_lang, current_hinstance, dpi_scale_for_window, to_wide,
+    work_area_for_point,
 };
 use crate::win32::widgets::{UiRect, draw_mood_mascot, draw_tactile_button};
 
@@ -43,7 +44,7 @@ const BUBBLE_CLASS: &str = "QuotaBarNotificationBubbleWindow";
 const DEFAULT_WIDTH: f64 = 432.0;
 const MIN_WIDTH: f64 = 340.0;
 const CARD_LEFT: f64 = 112.0;
-const CONTENT_HEIGHT: f64 = 154.0;
+const CONTENT_HEIGHT: f64 = 176.0;
 
 struct BubbleWindowState {
     tx: mpsc::Sender<AppCommand>,
@@ -312,18 +313,10 @@ fn paint_bubble_surface(
     );
 
     // Real bundled NotificationCharacters PNG artwork on the left (cropped to match WPF).
-    let mascot_w = s(104.0);
-    let mascot_h = s(116.0);
-    let mascot_y = (h - mascot_h - s(4.0)).max(0);
-    // Subtle ground contact ellipse under character.
-    surface.fill_ellipse(
-        f64::from(mascot_w) * 0.50,
-        f64::from(mascot_y + mascot_h) - 6.0 * scale,
-        34.0 * scale,
-        5.5 * scale,
-        RgbColor::new(112, 128, 170),
-        46,
-    );
+    // The PNG artwork already includes its own baked soft contact shadow.
+    let mascot_w = s(106.0);
+    let mascot_h = s(122.0);
+    let mascot_y = (h - mascot_h - s(6.0)).max(0);
     if let Some(art_img) = assets::character_artwork(bubble.artwork) {
         surface.blit_rgba_contain(art_img, s(2.0), mascot_y, mascot_w, mascot_h, 255);
     } else {
@@ -357,17 +350,20 @@ fn paint_bubble_surface(
         (RgbColor::new(234, 226, 255), RgbColor::new(103, 81, 165))
     };
 
-    let font_tag = create_ui_font(s(11.0), false, true);
-    let font_title = create_ui_font(s(17.0), false, true);
-    let font_body = create_ui_font(s(13.0), false, false);
-    let font_btn = create_ui_font(s(12.5), false, true);
+    let cjk = contains_cjk(&bubble.title)
+        || contains_cjk(&bubble.body)
+        || contains_cjk(&bubble.category_tag);
+    let font_tag = create_ui_font_for_lang(s(11.0), false, true, cjk);
+    let font_title = create_ui_font_for_lang(s(17.0), false, true, cjk);
+    let font_body = create_ui_font_for_lang(s(13.0), false, false, cjk);
+    let font_btn = create_ui_font_for_lang(s(12.5), false, true, cjk);
 
     let inner_x = card_x + s(20.0);
     let inner_w = (card_w - s(40.0)).max(120);
     let pill_w = (surface.measure_text_width(&bubble.category_tag, font_tag) + s(24.0))
         .clamp(s(66.0), inner_w);
     let pill_h = s(22.0);
-    let pill_y = card_y + s(12.0);
+    let pill_y = card_y + s(14.0);
     surface.fill_round_rect(inner_x, pill_y, pill_w, pill_h, pill_h / 2, pill_bg, 255);
     surface.draw_text(
         &bubble.category_tag,
@@ -383,7 +379,7 @@ fn paint_bubble_surface(
     surface.draw_text(
         &bubble.title,
         inner_x,
-        card_y + s(40.0),
+        card_y + s(42.0),
         inner_w,
         s(24.0),
         font_title,
@@ -393,9 +389,9 @@ fn paint_bubble_surface(
     surface.draw_text(
         &bubble.body,
         inner_x,
-        card_y + s(66.0),
+        card_y + s(70.0),
         inner_w,
-        s(34.0),
+        s(42.0),
         font_body,
         muted,
         DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS,
@@ -403,7 +399,7 @@ fn paint_bubble_surface(
 
     // Action buttons row: Tactile Primary (1.2fr) + Tactile Secondary (1.0fr).
     let btn_h = s(32.0);
-    let btn_y = card_y + card_h - btn_h - s(12.0);
+    let btn_y = card_y + card_h - btn_h - s(14.0);
     let gap = s(12.0);
     let primary_w = ((inner_w - gap) * 12) / 22;
     let ack_w = inner_w - gap - primary_w;

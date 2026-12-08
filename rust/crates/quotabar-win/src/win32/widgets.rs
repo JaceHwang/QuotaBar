@@ -169,7 +169,19 @@ pub fn draw_tactile_button(
 
     if !label.is_empty() {
         let fg = if disabled {
-            RgbColor::new(150, 156, 168)
+            match variant {
+                TactileButtonVariant::Primary => RgbColor::new(236, 240, 248),
+                TactileButtonVariant::Secondary
+                | TactileButtonVariant::Tertiary
+                | TactileButtonVariant::Ghost
+                | TactileButtonVariant::Text => {
+                    if dark {
+                        RgbColor::new(152, 158, 170)
+                    } else {
+                        RgbColor::new(124, 130, 142)
+                    }
+                }
+            }
         } else {
             p.foreground
         };

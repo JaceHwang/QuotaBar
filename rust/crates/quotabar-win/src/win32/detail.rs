@@ -38,16 +38,16 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::assets;
-use crate::theme::{TactileButtonState, TactileButtonVariant, UiTheme};
+use crate::theme::{UiTheme, readable_quota_accent};
 use crate::view_model::{AppCommand, DetailRenderState, RgbColor, SettingsPage};
 use crate::win32::dib::LayeredSurface;
 use crate::win32::platform::{
-    create_ui_font, current_hinstance, cursor_pos, dpi_scale_for_window, to_wide, window_rect,
-    work_area_for_point,
+    contains_cjk, create_ui_font_for_lang, current_hinstance, cursor_pos, dpi_scale_for_window,
+    to_wide, window_rect, work_area_for_point,
 };
 use crate::win32::widgets::{
     DetailRowIconKind, UiRect, draw_detail_row_icon, draw_gear_icon, draw_github_logo,
-    draw_pin_icon, draw_tactile_button, draw_x_logo,
+    draw_pin_icon, draw_x_logo,
 };
 
 const DETAIL_CLASS: &str = "QuotaBarDetailWindow";
@@ -414,24 +414,28 @@ fn paint_detail_surface(
     surface.fill_round_rect(0, 0, w, h, s(12.0), bg, 255);
     surface.stroke_round_rect(0, 0, w, h, s(12.0), border, 220);
 
-    let font_title = create_ui_font(s(18.0), true, false);
-    let font_pct = create_ui_font(s(28.0), true, false);
-    let font_section = create_ui_font(s(16.0), true, false);
-    let font_label = create_ui_font(s(14.0), false, true);
-    let font_row_label = create_ui_font(s(13.0), false, true);
-    let font_body = create_ui_font(s(13.0), false, false);
-    let font_digits = create_ui_font(s(16.0), false, true);
-    let font_small = create_ui_font(s(11.0), false, false);
-    let font_tiny = create_ui_font(s(10.0), false, false);
+    let cjk = state
+        .content
+        .as_ref()
+        .is_some_and(|c| contains_cjk(&c.title));
+    let font_title = create_ui_font_for_lang(s(18.0), true, false, cjk);
+    let font_pct = create_ui_font_for_lang(s(28.0), true, false, cjk);
+    let font_section = create_ui_font_for_lang(s(16.0), true, false, cjk);
+    let font_label = create_ui_font_for_lang(s(14.0), false, true, cjk);
+    let font_row_label = create_ui_font_for_lang(s(13.0), false, true, cjk);
+    let font_body = create_ui_font_for_lang(s(13.0), false, false, cjk);
+    let font_digits = create_ui_font_for_lang(s(16.0), false, true, cjk);
+    let font_small = create_ui_font_for_lang(s(11.0), false, false, cjk);
+    let font_tiny = create_ui_font_for_lang(s(10.0), false, false, cjk);
 
     let pad = s(16.0);
     let bar_w = w - pad * 2;
     let mut y = s(13.0);
 
-    // Header: official QuotaBar logo PNG + title + pin button + version badge.
+    // Header: official circular QuotaBar logo PNG (theme-aware) + title + pin button + version badge.
     let logo_sz = s(28.0);
-    if let Some(logo) = assets::application_logo() {
-        surface.blit_rgba(logo, pad, y, logo_sz, logo_sz, false, 255);
+    if let Some(logo) = assets::quota_icon(state.dark).or_else(assets::application_logo) {
+        surface.blit_rgba(logo, pad, y, logo_sz, logo_sz, true, 255);
     } else {
         surface.fill_circle(
             f64::from(pad + logo_sz / 2),
@@ -447,13 +451,18 @@ fn paint_detail_surface(
     let badge_h = s(20.0);
     let badge_x = w - pad - badge_w;
     let badge_y = y + (logo_sz - badge_h) / 2;
+    let badge_border = if state.dark {
+        RgbColor::new(98, 102, 114)
+    } else {
+        RgbColor::new(196, 200, 208)
+    };
     surface.stroke_round_rect(
         badge_x,
         badge_y,
         badge_w,
         badge_h,
         s(9.0),
-        theme.badge_blue,
+        badge_border,
         220,
     );
     surface.draw_text(
@@ -463,34 +472,49 @@ fn paint_detail_surface(
         badge_w,
         badge_h,
         font_tiny,
-        theme.badge_blue,
+        muted,
         DT_CENTER | DT_VCENTER | DT_SINGLELINE,
     );
 
     let lock_btn = UiRect::new(
         badge_x - s(32.0),
-        y + (logo_sz - s(26.0)) / 2,
+        y + (logo_sz - s(24.0)) / 2,
         s(26.0),
-        s(26.0),
+        s(24.0),
     );
-    draw_tactile_button(
-        surface,
-        lock_btn,
-        "",
-        font_small,
-        if state.locked {
-            TactileButtonVariant::Tertiary
+    let pin_fill = if state.locked {
+        if state.dark {
+            RgbColor::new(64, 68, 78)
         } else {
-            TactileButtonVariant::Ghost
-        },
-        TactileButtonState::Normal,
-        state.dark,
-        scale,
+            RgbColor::new(226, 230, 238)
+        }
+    } else if state.dark {
+        RgbColor::new(44, 46, 54)
+    } else {
+        RgbColor::new(241, 243, 247)
+    };
+    surface.fill_round_rect(
+        lock_btn.x,
+        lock_btn.y,
+        lock_btn.w,
+        lock_btn.h,
+        s(8.0),
+        pin_fill,
+        255,
+    );
+    surface.stroke_round_rect(
+        lock_btn.x,
+        lock_btn.y,
+        lock_btn.w,
+        lock_btn.h,
+        s(8.0),
+        badge_border,
+        140,
     );
     draw_pin_icon(
         surface,
         lock_btn.x + s(5.0),
-        lock_btn.y + s(5.0),
+        lock_btn.y + s(4.0),
         s(16.0),
         state.locked,
         if state.locked { fg } else { muted },
@@ -538,12 +562,8 @@ fn paint_detail_surface(
     y += logo_sz + s(9.0);
 
     // Primary & secondary quota progress bars (4-stop spectrum gradient!).
-    for (idx, win) in content.quota_windows.iter().enumerate() {
-        let accent = if idx == 0 {
-            state.primary_accent
-        } else {
-            state.secondary_accent.unwrap_or(state.primary_accent)
-        };
+    for win in &content.quota_windows {
+        let accent = readable_quota_accent(win.remaining_percent, state.dark);
         let rem_text = format!("{}%", win.remaining_percent);
         surface.draw_text(
             &win.label,
@@ -673,11 +693,11 @@ fn paint_detail_surface(
         .iter()
         .map(|row| {
             if row.value_style == QuotaDetailRowValueStyle::ResetCountdown
-                && row.value.contains('(')
+                && row.value.contains(['(', '（'])
             {
-                s(44.0)
+                s(42.0)
             } else {
-                s(32.0)
+                s(31.0)
             }
         })
         .collect();
@@ -719,9 +739,9 @@ fn paint_detail_surface(
             if row.value_style == QuotaDetailRowValueStyle::ResetCountdown {
                 let accent = row
                     .accent_remaining_percent
-                    .map_or(fg, RgbColor::for_remaining_percent);
-                // Split into countdown prefix and optional parenthesized date line.
-                let (line1, line2) = if let Some(paren_idx) = row.value.find('(') {
+                    .map_or(fg, |pct| readable_quota_accent(pct, state.dark));
+                // Split into countdown prefix and optional parenthesized date line (ASCII or CJK).
+                let (line1, line2) = if let Some(paren_idx) = row.value.find(['(', '（']) {
                     (
                         row.value[..paren_idx].trim(),
                         Some(row.value[paren_idx..].trim()),
@@ -794,8 +814,17 @@ fn paint_detail_surface(
         row_y += rh;
     }
 
-    // Re-fill footer & resize grip background to cleanly clip scrolled rows.
-    surface.fill_round_rect(1, grip_top, w - 2, h - grip_top - 1, s(10.0), bg, 255);
+    // Re-fill footer & resize grip background to cleanly clip scrolled rows (square top, rounded bottom).
+    surface.fill_round_rect(
+        1,
+        grip_top,
+        w - 2,
+        (h - grip_top - s(12.0)).max(1),
+        0,
+        bg,
+        255,
+    );
+    surface.fill_round_rect(1, h - s(24.0), w - 2, s(23.0), s(11.0), bg, 255);
     surface.stroke_round_rect(0, 0, w, h, s(12.0), border, 220);
 
     let resize_grip = UiRect::new(pad, grip_top, bar_w, grip_h);
@@ -832,8 +861,8 @@ fn paint_detail_surface(
     );
 
     let settings_btn = UiRect::new(w - pad - s(24.0), fy, s(24.0), s(26.0));
-    let github_btn = UiRect::new(settings_btn.x - s(66.0), fy, s(62.0), s(26.0));
-    let tibo_btn = UiRect::new(github_btn.x - s(54.0), fy, s(50.0), s(26.0));
+    let github_btn = UiRect::new(settings_btn.x - s(72.0), fy, s(68.0), s(26.0));
+    let tibo_btn = UiRect::new(github_btn.x - s(60.0), fy, s(56.0), s(26.0));
 
     surface.draw_text(
         &state.account_name,
@@ -846,7 +875,7 @@ fn paint_detail_surface(
         DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
     );
 
-    // Tibo (X logo + Tibo).
+    // Tibo (X logo + underlined Tibo ↗).
     draw_x_logo(
         surface,
         tibo_btn.x + s(2.0),
@@ -854,8 +883,9 @@ fn paint_detail_surface(
         s(12.0),
         fg,
     );
+    let tibo_w = surface.measure_text_width("Tibo", font_small);
     surface.draw_text(
-        "Tibo",
+        "Tibo ↗",
         tibo_btn.x + s(17.0),
         tibo_btn.y,
         tibo_btn.w - s(17.0),
@@ -864,8 +894,15 @@ fn paint_detail_surface(
         muted,
         DT_LEFT | DT_VCENTER | DT_SINGLELINE,
     );
+    surface.draw_hline(
+        tibo_btn.x + s(17.0),
+        tibo_btn.y + tibo_btn.h / 2 + s(7.0),
+        tibo_w,
+        muted,
+        160,
+    );
 
-    // GitHub (logo + GitHub).
+    // GitHub (logo + underlined GitHub ↗).
     draw_github_logo(
         surface,
         github_btn.x + s(2.0),
@@ -873,8 +910,9 @@ fn paint_detail_surface(
         s(14.0),
         muted,
     );
+    let gh_w = surface.measure_text_width("GitHub", font_small);
     surface.draw_text(
-        "GitHub",
+        "GitHub ↗",
         github_btn.x + s(19.0),
         github_btn.y,
         github_btn.w - s(19.0),
@@ -882,6 +920,13 @@ fn paint_detail_surface(
         font_small,
         muted,
         DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+    );
+    surface.draw_hline(
+        github_btn.x + s(19.0),
+        github_btn.y + github_btn.h / 2 + s(7.0),
+        gh_w,
+        muted,
+        160,
     );
 
     // Settings gear icon.

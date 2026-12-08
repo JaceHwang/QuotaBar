@@ -44,8 +44,8 @@ use crate::theme::{TactileButtonState, TactileButtonVariant, UiTheme};
 use crate::view_model::{AppCommand, RgbColor};
 use crate::win32::dib::LayeredSurface;
 use crate::win32::platform::{
-    apply_dark_titlebar, create_ui_font, current_hinstance, dpi_scale_for_window, load_app_icon,
-    to_wide,
+    apply_dark_titlebar, create_ui_font_for_lang, current_hinstance, dpi_scale_for_window,
+    load_app_icon, to_wide,
 };
 use crate::win32::widgets::{
     UiRect, draw_card, draw_message_category_icon, draw_slim_scrollbar, draw_tactile_button,
@@ -399,24 +399,25 @@ fn paint_messages_surface(
 
     surface.clear(theme.surface.r, theme.surface.g, theme.surface.b, 255);
 
-    let font_brand = create_ui_font(s(15.0), false, true);
-    let font_heading = create_ui_font(s(19.0), false, true);
-    let font_title = create_ui_font(s(18.0), true, false);
-    let font_btn = create_ui_font(s(13.5), false, true);
-    let font_row_bold = create_ui_font(s(13.5), false, true);
-    let font_row_reg = create_ui_font(s(13.5), false, false);
-    let font_body = create_ui_font(s(14.0), false, false);
-    let font_sub = create_ui_font(s(12.0), false, false);
-    let font_small = create_ui_font(s(11.0), false, false);
+    let cjk = data.language != CodexDisplayLanguage::English;
+    let font_brand = create_ui_font_for_lang(s(15.0), false, true, cjk);
+    let font_heading = create_ui_font_for_lang(s(19.0), false, true, cjk);
+    let font_title = create_ui_font_for_lang(s(18.0), true, false, cjk);
+    let font_btn = create_ui_font_for_lang(s(13.5), false, true, cjk);
+    let font_row_bold = create_ui_font_for_lang(s(13.5), false, true, cjk);
+    let font_row_reg = create_ui_font_for_lang(s(13.5), false, false, cjk);
+    let font_body = create_ui_font_for_lang(s(14.0), false, false, cjk);
+    let font_sub = create_ui_font_for_lang(s(12.0), false, false, cjk);
+    let font_small = create_ui_font_for_lang(s(11.0), false, false, cjk);
 
     let mut layout = MessagesLayout::empty();
     let pad = s(18.0);
     let mut y = s(16.0);
 
-    // Header: logo + QuotaBar on left, centered "消息提醒".
+    // Header: theme-aware circular logo + QuotaBar on left, centered "消息提醒".
     let logo_sz = s(28.0);
-    if let Some(logo) = assets::application_logo() {
-        surface.blit_rgba(logo, pad, y, logo_sz, logo_sz, false, 255);
+    if let Some(logo) = assets::quota_icon(data.dark).or_else(assets::application_logo) {
+        surface.blit_rgba(logo, pad, y, logo_sz, logo_sz, true, 255);
     }
     surface.draw_text(
         "QuotaBar",
