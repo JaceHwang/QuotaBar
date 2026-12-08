@@ -12,6 +12,7 @@ pub mod messages;
 pub mod platform;
 pub mod settings;
 pub mod tray;
+pub mod widgets;
 
 use std::collections::BTreeMap;
 use std::mem::{size_of, zeroed};

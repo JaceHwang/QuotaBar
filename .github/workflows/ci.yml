@@ -90,6 +90,19 @@ jobs:
       - name: Rust workspace format, clippy and tests
         shell: bash
         run: ./.governance/project/check-rust
+      - name: Render Windows UI verification screenshots
+        working-directory: rust
+        shell: pwsh
+        env:
+          QUOTABAR_UI_SCREENSHOT_DIR: ${{ github.workspace }}/.dist/windows-ui-screenshots
+        run: |
+          cargo test -p quotabar-win --test win_visual_screenshots -- --nocapture
+          if ($LASTEXITCODE -ne 0) { throw 'Windows UI screenshot render failed.' }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: quotabar-windows-ui-screenshots
+          path: .dist/windows-ui-screenshots/*.png
+          if-no-files-found: error
       - name: Build self-contained candidate with verified runtime
         run: python scripts/build-windows-standalone.py
       - name: Verify candidate source and complete payload
