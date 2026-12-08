@@ -100,9 +100,20 @@ pub fn load_app_icon(size_px: i32) -> HICON {
     }
 }
 
-/// Creates a Segoe UI `ClearType` font at the requested pixel height and weight.
+/// Returns `true` if `text` contains any CJK Unified Ideograph or CJK punctuation code point.
 #[must_use]
-pub fn create_ui_font(height_px: i32, bold: bool, semibold: bool) -> HFONT {
+pub fn contains_cjk(text: &str) -> bool {
+    text.chars().any(|ch| {
+        matches!(
+            ch as u32,
+            0x3000..=0x303F | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0xFF00..=0xFFEF
+        )
+    })
+}
+
+/// Creates a `ClearType` UI font (`Microsoft YaHei UI` for CJK, `Segoe UI` for Latin/English).
+#[must_use]
+pub fn create_ui_font_for_lang(height_px: i32, bold: bool, semibold: bool, cjk: bool) -> HFONT {
     let weight = if bold {
         FW_BOLD
     } else if semibold {
@@ -110,7 +121,11 @@ pub fn create_ui_font(height_px: i32, bold: bool, semibold: bool) -> HFONT {
     } else {
         FW_NORMAL
     };
-    let face = to_wide("Segoe UI");
+    let face = to_wide(if cjk {
+        "Microsoft YaHei UI"
+    } else {
+        "Segoe UI"
+    });
     // SAFETY: All parameters are valid Win32 font creation constants and `face` is NUL-terminated.
     unsafe {
         CreateFontW(
@@ -130,6 +145,12 @@ pub fn create_ui_font(height_px: i32, bold: bool, semibold: bool) -> HFONT {
             face.as_ptr(),
         )
     }
+}
+
+/// Creates a Segoe UI `ClearType` font at the requested pixel height and weight.
+#[must_use]
+pub fn create_ui_font(height_px: i32, bold: bool, semibold: bool) -> HFONT {
+    create_ui_font_for_lang(height_px, bold, semibold, false)
 }
 
 /// Applies Windows 11 dark titlebar attribute (`DWMWA_USE_IMMERSIVE_DARK_MODE = 20`) to a top-level window.

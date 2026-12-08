@@ -1131,11 +1131,43 @@ impl AppCoordinator {
         let floating_transparency =
             self.preferences.floating_background_transparency.round() as u32;
 
+        let stale = self
+            .snapshot
+            .as_ref()
+            .is_some_and(|s| now.seconds_since(s.received_at) > 120.0);
+        let quota_is_current = self.refresh_state.phase() == RefreshPhase::Ready && !stale;
+        let mut quota_state_text = if stale {
+            copy.text("Last data is stale", "上次数据已过期", "上次資料已過期")
+                .to_owned()
+        } else {
+            phase_label(self.refresh_state.phase(), &copy).to_owned()
+        };
+        if let Some(snap) = &self.snapshot {
+            quota_state_text.push_str(" · ");
+            quota_state_text.push_str(&format_hms(snap.received_at, self.tz));
+        }
+        let account_overview = if signed_in {
+            self.snapshot.as_ref().map(|snap| {
+                build_detail_content(
+                    snap,
+                    self.tokens.as_ref(),
+                    Some(account_name.clone()),
+                    self.identity.as_ref().and_then(|i| i.avatar_url.clone()),
+                    now,
+                    self.display_language(),
+                    self.tz,
+                )
+            })
+        } else {
+            None
+        };
+
         SettingsRenderState {
             selected_page: self.selected_settings_page,
             dark,
             window_title: format!("QuotaBar — {}", copy.text("Settings", "设置", "設定")),
             version_badge: format!("v{}", installed.version),
+            version_short: installed.version.clone(),
             display_version: installed.display_version(&copy),
             language: self.display_language(),
             language_pref: self.preferences.language.clone(),
@@ -1150,6 +1182,9 @@ impl AppCoordinator {
                 .as_ref()
                 .and_then(|s| s.secondary.as_ref())
                 .map(|w| w.remaining_percent),
+            quota_is_current,
+            quota_state_text,
+            account_overview,
             floating_enabled: self.preferences.floating_enabled,
             floating_transparency,
             show_quota_in_tray: self.preferences.shows_quota_information,

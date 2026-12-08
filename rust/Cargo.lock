@@ -468,6 +468,8 @@ dependencies = [
 name = "quotabar-win"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
+ "flate2",
  "quotabar-model",
  "quotabar-policy",
  "quotabar-runtime",

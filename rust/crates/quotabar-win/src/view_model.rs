@@ -403,6 +403,8 @@ pub struct SettingsRenderState {
     pub window_title: String,
     /// Version badge string (`"v1.7.0"`).
     pub version_badge: String,
+    /// Numeric/full version without leading `v` (e.g. `"1.7.0"`).
+    pub version_short: String,
     /// Full display version (with Beta / development candidate labels).
     pub display_version: String,
     /// Effective display language.
@@ -423,6 +425,12 @@ pub struct SettingsRenderState {
     pub primary_remaining: Option<i32>,
     /// Secondary 7d remaining percent, if available.
     pub secondary_remaining: Option<i32>,
+    /// Whether the current quota snapshot is fresh (`Ready` and <= 120s old).
+    pub quota_is_current: bool,
+    /// Quota freshness status label shown above overview cards when stale or unavailable.
+    pub quota_state_text: String,
+    /// Formatted detail/overview content for the Account page (`AccountQuotaOverview`).
+    pub account_overview: Option<QuotaDetailContent>,
     /// Floating bar enabled.
     pub floating_enabled: bool,
     /// Floating background transparency (`0..=100`).

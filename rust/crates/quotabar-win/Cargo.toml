@@ -16,6 +16,8 @@ quotabar-updater.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+flate2.workspace = true
+crc32fast.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
