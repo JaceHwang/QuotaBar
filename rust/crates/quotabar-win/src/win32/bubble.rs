@@ -1,5 +1,17 @@
-//! Character Notification Bubble (`WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
-//! | WS_EX_TOPMOST`) positioned via `quotabar_model::NotificationBubbleLayout`.
+//! Character Notification Bubble popup window (`WS_EX_LAYERED | WS_EX_NOACTIVATE
+//! | WS_EX_TOOLWINDOW | WS_EX_TOPMOST`) matching `CharacterNotificationBubble.cs` & macOS `AppKit`.
+//!
+//! Renders the real cropped `NotificationCharacters/{attention,bank,neutral,recovery}.png` mascot
+//! on the left, a soft-shadowed rounded speech card with left-pointing pointer tail, category pill,
+//! title/body, and Tactile Primary & Secondary buttons.
+
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    clippy::similar_names,
+    clippy::too_many_lines
+)]
 
 use std::mem::{size_of, zeroed};
 use std::ptr::null_mut;
@@ -13,60 +25,38 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, HWND_TOPMOST,
-    IDC_HAND, LoadCursorW, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-    SWP_NOSIZE, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_LBUTTONDOWN, WNDCLASSEXW,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    IDC_ARROW, LoadCursorW, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
+    SWP_NOSIZE, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_LBUTTONDOWN, WM_MOUSEMOVE,
+    WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
+use crate::assets;
+use crate::theme::{TactileButtonState, TactileButtonVariant};
 use crate::view_model::{AppCommand, BubbleArtwork, BubbleRenderState, RgbColor};
 use crate::win32::dib::LayeredSurface;
 use crate::win32::platform::{
-    create_ui_font, current_hinstance, dpi_scale_for_window, to_wide, work_area_for_point,
+    contains_cjk, create_ui_font_for_lang, current_hinstance, dpi_scale_for_window, to_wide,
+    work_area_for_point,
 };
+use crate::win32::widgets::{UiRect, draw_mood_mascot, draw_tactile_button};
 
-const BUBBLE_CLASS: &str = "QuotaBarNotificationBubble";
-const DEFAULT_WIDTH: f64 = 420.0;
-const MINIMUM_WIDTH: f64 = 340.0;
-const CARD_LEFT: f64 = 100.0;
-const DEFAULT_HEIGHT: f64 = 152.0;
-
-#[derive(Debug, Clone, Copy)]
-struct ButtonHit {
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
-}
-
-impl ButtonHit {
-    const fn empty() -> Self {
-        Self {
-            x: 0,
-            y: 0,
-            w: 0,
-            h: 0,
-        }
-    }
-
-    const fn contains(self, px: i32, py: i32) -> bool {
-        self.w > 0
-            && self.h > 0
-            && px >= self.x
-            && px <= self.x + self.w
-            && py >= self.y
-            && py <= self.y + self.h
-    }
-}
+const BUBBLE_CLASS: &str = "QuotaBarNotificationBubbleWindow";
+const DEFAULT_WIDTH: f64 = 432.0;
+const MIN_WIDTH: f64 = 340.0;
+const CARD_LEFT: f64 = 112.0;
+const CONTENT_HEIGHT: f64 = 176.0;
 
 struct BubbleWindowState {
     tx: mpsc::Sender<AppCommand>,
     id: String,
     token: Option<String>,
-    primary_hit: ButtonHit,
-    ack_hit: ButtonHit,
+    primary_hit: UiRect,
+    ack_hit: UiRect,
+    hovered_primary: bool,
+    hovered_ack: bool,
 }
 
-/// Manages the native Win32 character notification bubble window.
+/// Manages the layered character notification bubble popup.
 pub struct BubbleWindow {
     hwnd: HWND,
     state_ptr: *mut BubbleWindowState,
@@ -74,7 +64,7 @@ pub struct BubbleWindow {
 }
 
 impl BubbleWindow {
-    /// Registers the class and creates the hidden notification bubble window.
+    /// Creates the hidden character notification bubble window.
     #[must_use]
     pub fn new(tx: mpsc::Sender<AppCommand>) -> Self {
         let hinst = current_hinstance();
@@ -86,22 +76,13 @@ impl BubbleWindow {
         wc.lpfnWndProc = Some(bubble_wnd_proc);
         wc.hInstance = hinst;
         wc.lpszClassName = class_name.as_ptr();
-        // SAFETY: Loading standard Win32 hand cursor.
-        wc.hCursor = unsafe { LoadCursorW(null_mut(), IDC_HAND) };
-        // SAFETY: Registering our unique bubble window class.
+        // SAFETY: Loading standard Win32 arrow cursor.
+        wc.hCursor = unsafe { LoadCursorW(null_mut(), IDC_ARROW) };
+        // SAFETY: Registering our unique notification bubble class.
         let _ = unsafe { RegisterClassExW(&raw const wc) };
 
-        let state = Box::new(BubbleWindowState {
-            tx,
-            id: String::new(),
-            token: None,
-            primary_hit: ButtonHit::empty(),
-            ack_hit: ButtonHit::empty(),
-        });
-        let state_ptr = Box::into_raw(state);
-
         let title = to_wide("QuotaBar");
-        // SAFETY: Creating a top-most, no-activate, layered bubble HWND.
+        // SAFETY: Creating a hidden topmost layered popup without activation.
         let hwnd = unsafe {
             CreateWindowExW(
                 WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
@@ -110,14 +91,25 @@ impl BubbleWindow {
                 WS_POPUP,
                 0,
                 0,
-                420,
-                152,
+                432,
+                154,
                 null_mut(),
                 null_mut(),
                 hinst,
                 null_mut(),
             )
         };
+
+        let state = Box::new(BubbleWindowState {
+            tx,
+            id: String::new(),
+            token: None,
+            primary_hit: UiRect::empty(),
+            ack_hit: UiRect::empty(),
+            hovered_primary: false,
+            hovered_ack: false,
+        });
+        let state_ptr = Box::into_raw(state);
         if !hwnd.is_null() {
             // SAFETY: Storing `BubbleWindowState` pointer in `GWLP_USERDATA`.
             unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, state_ptr as isize) };
@@ -130,73 +122,73 @@ impl BubbleWindow {
         }
     }
 
-    /// Underlying window handle.
+    /// Underlying `HWND`.
     #[must_use]
     pub const fn hwnd(&self) -> HWND {
         self.hwnd
     }
 
-    /// Whether the bubble is currently visible.
+    /// Whether the notification bubble is currently visible.
     #[must_use]
     pub const fn is_visible(&self) -> bool {
         self.visible
     }
 
-    /// Positions and displays `bubble` relative to the floating bar `anchor` rect.
+    /// Shows `bubble` positioned cleanly beside `anchor` via `NotificationBubbleLayout::place`.
     pub fn show(&mut self, bubble: &BubbleRenderState, anchor: Rect) -> bool {
         if self.hwnd.is_null() {
             return false;
         }
         let scale = dpi_scale_for_window(self.hwnd);
-        let work = work_area_for_point(Point::new(anchor.x, anchor.y));
-        let max_w = (work.width / scale) - 16.0;
-        let logical_w = DEFAULT_WIDTH.min(max_w);
-        if logical_w < MINIMUM_WIDTH {
-            return false;
-        }
-        let logical_h = DEFAULT_HEIGHT;
-        let anchor_dip = Rect::new(
+        let work_px = work_area_for_point(Point::new(anchor.x, anchor.y));
+        let logical_work = Rect::new(
+            work_px.x / scale,
+            work_px.y / scale,
+            work_px.width / scale,
+            work_px.height / scale,
+        );
+        let logical_anchor = Rect::new(
             anchor.x / scale,
             anchor.y / scale,
             anchor.width / scale,
             anchor.height / scale,
         );
-        let work_dip = Rect::new(
-            work.x / scale,
-            work.y / scale,
-            work.width / scale,
-            work.height / scale,
-        );
-        let Some(frame) =
-            NotificationBubbleLayout::place(anchor_dip, work_dip, Size::new(logical_w, logical_h))
+        let width_dip = DEFAULT_WIDTH.min(logical_work.width - 16.0);
+        if width_dip < MIN_WIDTH {
+            return false;
+        }
+        let height_dip = CONTENT_HEIGHT;
+        let Some(frame_dip) = NotificationBubbleLayout::place(
+            logical_anchor,
+            logical_work,
+            Size::new(width_dip, height_dip),
+        ) else {
+            return false;
+        };
+
+        let Some((surface, primary_hit, ack_hit)) =
+            render_bubble_surface_with_layout(bubble, width_dip, height_dip, scale, false, false)
         else {
             return false;
         };
 
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let width_px = (logical_w * scale).round() as i32;
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let height_px = (logical_h * scale).round() as i32;
-        #[allow(clippy::cast_possible_truncation)]
-        let pos_x = (frame.x * scale).round() as i32;
-        #[allow(clippy::cast_possible_truncation)]
-        let pos_y = (frame.y * scale).round() as i32;
-
-        if let Some(mut surface) = LayeredSurface::new(width_px, height_px) {
-            let (primary_hit, ack_hit) = paint_bubble_surface(&mut surface, bubble, scale);
-            if !self.state_ptr.is_null() {
-                // SAFETY: Updating active bubble ID, token, and button rects on the UI thread.
-                let st = unsafe { &mut *self.state_ptr };
+        if !self.state_ptr.is_null() {
+            // SAFETY: `self.state_ptr` is owned by `self` on the UI thread.
+            unsafe {
+                let st = &mut *self.state_ptr;
                 st.id.clone_from(&bubble.id);
                 st.token.clone_from(&bubble.delivery_token);
                 st.primary_hit = primary_hit;
                 st.ack_hit = ack_hit;
             }
-            surface.present_to_layered_window(self.hwnd, pos_x, pos_y, 255);
         }
 
+        let pos_x = (frame_dip.x * scale).round() as i32;
+        let pos_y = (frame_dip.y * scale).round() as i32;
+        surface.present_to_layered_window(self.hwnd, pos_x, pos_y, 255);
+
         if !self.visible {
-            // SAFETY: Showing the bubble without activating or stealing focus.
+            // SAFETY: Showing bubble popup without activating it.
             unsafe { ShowWindow(self.hwnd, SW_SHOWNOACTIVATE) };
             // SAFETY: Ensuring topmost Z-order.
             unsafe {
@@ -242,22 +234,47 @@ impl Drop for BubbleWindow {
     }
 }
 
-#[allow(clippy::too_many_lines)]
+/// Renders the Character Notification Bubble to an off-screen `LayeredSurface` for CI screenshot verification.
+#[must_use]
+pub fn render_bubble_surface(bubble: &BubbleRenderState, scale: f64) -> Option<LayeredSurface> {
+    render_bubble_surface_with_layout(bubble, DEFAULT_WIDTH, CONTENT_HEIGHT, scale, false, false)
+        .map(|(surface, _, _)| surface)
+}
+
+fn render_bubble_surface_with_layout(
+    bubble: &BubbleRenderState,
+    width_dip: f64,
+    height_dip: f64,
+    scale: f64,
+    hover_primary: bool,
+    hover_ack: bool,
+) -> Option<(LayeredSurface, UiRect, UiRect)> {
+    let width_px = (width_dip * scale).round() as i32;
+    let height_px = (height_dip * scale).round() as i32;
+    let mut surface = LayeredSurface::new(width_px, height_px)?;
+    let (p_hit, a_hit) =
+        paint_bubble_surface(&mut surface, bubble, scale, hover_primary, hover_ack);
+    Some((surface, p_hit, a_hit))
+}
+
 fn paint_bubble_surface(
     surface: &mut LayeredSurface,
     bubble: &BubbleRenderState,
     scale: f64,
-) -> (ButtonHit, ButtonHit) {
+    hover_primary: bool,
+    hover_ack: bool,
+) -> (UiRect, UiRect) {
     let w = surface.width();
     let h = surface.height();
-    let s = |v: f64| -> i32 {
-        #[allow(clippy::cast_possible_truncation)]
-        let px = (v * scale).round() as i32;
-        px
-    };
+    let s = |v: f64| -> i32 { (v * scale).round() as i32 };
 
+    let shadow_pad = s(6.0);
     let card_x = s(CARD_LEFT);
-    let card_w = (w - card_x).max(160);
+    let card_y = shadow_pad;
+    let card_w = (w - card_x - shadow_pad).max(160);
+    let card_h = (h - shadow_pad * 2).max(120);
+    let card_r = s(20.0);
+
     let card_bg = if bubble.dark {
         RgbColor::new(37, 41, 54)
     } else {
@@ -279,28 +296,48 @@ fn paint_bubble_surface(
         RgbColor::new(89, 105, 135)
     };
 
-    // Card background & border.
-    surface.fill_round_rect(card_x, 0, card_w, h, s(18.0), card_bg, 255);
-    surface.stroke_round_rect(card_x, 0, card_w, h, s(18.0), card_border, 255);
+    // Soft diffused drop shadow behind speech card.
+    surface.draw_round_rect_shadow(card_x, card_y, card_w, card_h, card_r, s(3.0), s(6.0), 28);
 
-    // Character mascot on left.
-    let mascot_mood = match bubble.artwork {
-        BubbleArtwork::Recovery => QuotaMood::Recovered,
-        BubbleArtwork::Bank => QuotaMood::Low,
-        BubbleArtwork::Attention => QuotaMood::Exhausted,
-        BubbleArtwork::Neutral => QuotaMood::Good,
-    };
-    surface.draw_mood_icon(
-        s(12.0),
-        (h - s(76.0)) / 2,
-        s(76.0),
-        mascot_mood,
-        true,
-        bubble.artwork == BubbleArtwork::Recovery,
-        bubble.dark,
+    // Speech bubble card + left-pointing speech tail triangle.
+    surface.fill_round_rect(card_x, card_y, card_w, card_h, card_r, card_bg, 255);
+    surface.stroke_round_rect(card_x, card_y, card_w, card_h, card_r, card_border, 255);
+
+    let tail_y = f64::from(card_y) + f64::from(card_h) * 0.54;
+    surface.fill_triangle(
+        (f64::from(card_x) + 1.5, tail_y - 10.0 * scale),
+        (f64::from(card_x) - 12.0 * scale, tail_y),
+        (f64::from(card_x) + 1.5, tail_y + 10.0 * scale),
+        card_bg,
+        255,
     );
 
-    // Category tag pill.
+    // Real bundled NotificationCharacters PNG artwork on the left (cropped to match WPF).
+    // The PNG artwork already includes its own baked soft contact shadow.
+    let mascot_w = s(106.0);
+    let mascot_h = s(122.0);
+    let mascot_y = (h - mascot_h - s(6.0)).max(0);
+    if let Some(art_img) = assets::character_artwork(bubble.artwork) {
+        surface.blit_rgba_contain(art_img, s(2.0), mascot_y, mascot_w, mascot_h, 255);
+    } else {
+        let mascot_mood = match bubble.artwork {
+            BubbleArtwork::Recovery => QuotaMood::Recovered,
+            BubbleArtwork::Bank => QuotaMood::Low,
+            BubbleArtwork::Attention => QuotaMood::Exhausted,
+            BubbleArtwork::Neutral => QuotaMood::Good,
+        };
+        draw_mood_mascot(
+            surface,
+            s(12.0),
+            mascot_y + s(14.0),
+            s(84.0),
+            mascot_mood,
+            bubble.artwork == BubbleArtwork::Recovery,
+            bubble.dark,
+        );
+    }
+
+    // Category tag pill (auto-sized to localized text width).
     let (pill_bg, pill_text) = if bubble.amber_accent {
         if bubble.dark {
             (RgbColor::new(88, 65, 45), RgbColor::new(255, 214, 161))
@@ -313,29 +350,36 @@ fn paint_bubble_surface(
         (RgbColor::new(234, 226, 255), RgbColor::new(103, 81, 165))
     };
 
-    let inner_x = card_x + s(18.0);
-    let inner_w = (card_w - s(36.0)).max(120);
-    surface.fill_round_rect(inner_x, s(12.0), s(96.0), s(20.0), s(10.0), pill_bg, 255);
+    let cjk = contains_cjk(&bubble.title)
+        || contains_cjk(&bubble.body)
+        || contains_cjk(&bubble.category_tag);
+    let font_tag = create_ui_font_for_lang(s(11.0), false, true, cjk);
+    let font_title = create_ui_font_for_lang(s(17.0), false, true, cjk);
+    let font_body = create_ui_font_for_lang(s(13.0), false, false, cjk);
+    let font_btn = create_ui_font_for_lang(s(12.5), false, true, cjk);
 
-    let font_tag = create_ui_font(s(10.0), false, true);
-    let font_title = create_ui_font(s(15.0), true, false);
-    let font_body = create_ui_font(s(12.0), false, false);
-    let font_btn = create_ui_font(s(12.0), false, true);
-
+    let inner_x = card_x + s(20.0);
+    let inner_w = (card_w - s(40.0)).max(120);
+    let pill_w = (surface.measure_text_width(&bubble.category_tag, font_tag) + s(24.0))
+        .clamp(s(66.0), inner_w);
+    let pill_h = s(22.0);
+    let pill_y = card_y + s(14.0);
+    surface.fill_round_rect(inner_x, pill_y, pill_w, pill_h, pill_h / 2, pill_bg, 255);
     surface.draw_text(
         &bubble.category_tag,
         inner_x,
-        s(12.0),
-        s(96.0),
-        s(20.0),
+        pill_y,
+        pill_w,
+        pill_h,
         font_tag,
         pill_text,
         DT_CENTER | DT_VCENTER | DT_SINGLELINE,
     );
+
     surface.draw_text(
         &bubble.title,
         inner_x,
-        s(38.0),
+        card_y + s(42.0),
         inner_w,
         s(24.0),
         font_title,
@@ -345,7 +389,7 @@ fn paint_bubble_surface(
     surface.draw_text(
         &bubble.body,
         inner_x,
-        s(64.0),
+        card_y + s(70.0),
         inner_w,
         s(42.0),
         font_body,
@@ -353,69 +397,42 @@ fn paint_bubble_surface(
         DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS,
     );
 
-    // Action buttons row.
-    let btn_y = h - s(40.0);
-    let btn_h = s(28.0);
-    let gap = s(10.0);
-    let primary_w = (inner_w - gap) * 55 / 100;
+    // Action buttons row: Tactile Primary (1.2fr) + Tactile Secondary (1.0fr).
+    let btn_h = s(32.0);
+    let btn_y = card_y + card_h - btn_h - s(14.0);
+    let gap = s(12.0);
+    let primary_w = ((inner_w - gap) * 12) / 22;
     let ack_w = inner_w - gap - primary_w;
-    let primary_hit = ButtonHit {
-        x: inner_x,
-        y: btn_y,
-        w: primary_w,
-        h: btn_h,
-    };
-    let ack_hit = ButtonHit {
-        x: inner_x + primary_w + gap,
-        y: btn_y,
-        w: ack_w,
-        h: btn_h,
-    };
+    let primary_hit = UiRect::new(inner_x, btn_y, primary_w, btn_h);
+    let ack_hit = UiRect::new(inner_x + primary_w + gap, btn_y, ack_w, btn_h);
 
-    let primary_bg = RgbColor::new(0, 103, 192);
-    let secondary_bg = if bubble.dark {
-        RgbColor::new(56, 62, 78)
-    } else {
-        RgbColor::new(236, 240, 248)
-    };
-    surface.fill_round_rect(
-        primary_hit.x,
-        primary_hit.y,
-        primary_hit.w,
-        primary_hit.h,
-        s(8.0),
-        primary_bg,
-        255,
-    );
-    surface.draw_text(
+    draw_tactile_button(
+        surface,
+        primary_hit,
         &bubble.primary_label,
-        primary_hit.x,
-        primary_hit.y,
-        primary_hit.w,
-        primary_hit.h,
         font_btn,
-        RgbColor::new(255, 255, 255),
-        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+        TactileButtonVariant::Primary,
+        if hover_primary {
+            TactileButtonState::Hover
+        } else {
+            TactileButtonState::Normal
+        },
+        bubble.dark,
+        scale,
     );
-
-    surface.fill_round_rect(
-        ack_hit.x,
-        ack_hit.y,
-        ack_hit.w,
-        ack_hit.h,
-        s(8.0),
-        secondary_bg,
-        255,
-    );
-    surface.draw_text(
+    draw_tactile_button(
+        surface,
+        ack_hit,
         &bubble.acknowledge_label,
-        ack_hit.x,
-        ack_hit.y,
-        ack_hit.w,
-        ack_hit.h,
         font_btn,
-        fg,
-        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+        TactileButtonVariant::Secondary,
+        if hover_ack {
+            TactileButtonState::Hover
+        } else {
+            TactileButtonState::Normal
+        },
+        bubble.dark,
+        scale,
     );
 
     // SAFETY: Deleting temporary GDI tag font.
@@ -445,26 +462,36 @@ unsafe extern "system" fn bubble_wnd_proc(
     // SAFETY: `ptr` is valid while `BubbleWindow` is alive on the UI thread.
     let state = unsafe { &mut *ptr };
 
-    if msg == WM_LBUTTONDOWN {
-        #[allow(clippy::cast_possible_truncation)]
-        let px = i32::from((lparam & 0xFFFF) as i16);
-        #[allow(clippy::cast_possible_truncation)]
-        let py = i32::from(((lparam >> 16) & 0xFFFF) as i16);
-        if state.primary_hit.contains(px, py) {
-            let _ = state.tx.send(AppCommand::BubbleAction {
-                id: state.id.clone(),
-                token: state.token.clone(),
-            });
-            return 0;
+    match msg {
+        WM_MOUSEMOVE => {
+            let px = i32::from((lparam & 0xFFFF) as i16);
+            let py = i32::from(((lparam >> 16) & 0xFFFF) as i16);
+            state.hovered_primary = state.primary_hit.contains(px, py);
+            state.hovered_ack = state.ack_hit.contains(px, py);
+            0
         }
-        if state.ack_hit.contains(px, py) {
-            let _ = state.tx.send(AppCommand::BubbleAcknowledge {
-                id: state.id.clone(),
-                token: state.token.clone(),
-            });
-            return 0;
+        WM_LBUTTONDOWN => {
+            let px = i32::from((lparam & 0xFFFF) as i16);
+            let py = i32::from(((lparam >> 16) & 0xFFFF) as i16);
+            if state.primary_hit.contains(px, py) {
+                let _ = state.tx.send(AppCommand::BubbleAction {
+                    id: state.id.clone(),
+                    token: state.token.clone(),
+                });
+                return 0;
+            }
+            if state.ack_hit.contains(px, py) {
+                let _ = state.tx.send(AppCommand::BubbleAcknowledge {
+                    id: state.id.clone(),
+                    token: state.token.clone(),
+                });
+                return 0;
+            }
+            0
+        }
+        _ => {
+            // SAFETY: Default window procedure for unhandled messages.
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
     }
-    // SAFETY: Default window procedure for unhandled messages.
-    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }

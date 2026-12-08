@@ -1,24 +1,34 @@
-//! 32-bit premultiplied BGRA DIB canvas for per-pixel alpha `UpdateLayeredWindow` rendering.
+//! 32-bit premultiplied BGRA DIB canvas for per-pixel alpha `UpdateLayeredWindow` and
+//! flicker-free double-buffered `BitBlt` rendering.
 //!
-//! Supports rounded rectangles, borders, circles, triangles, progress bars, mood battery icons,
-//! and `ClearType` GDI text composited cleanly into the alpha channel.
+//! Provides anti-aliased rounded rectangles, vertical/horizontal gradients, soft drop shadows,
+//! circles, triangles, anti-aliased lines and quadratic Beziers, high-quality RGBA PNG blitting,
+//! `ClearType` GDI text rendering/measurement, and PNG export for CI visual verification.
 
-#![allow(clippy::many_single_char_names)]
+#![allow(
+    clippy::many_single_char_names,
+    clippy::too_many_arguments,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    clippy::similar_names
+)]
 
 use std::ffi::c_void;
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
 
-use quotabar_policy::QuotaMood;
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT, SIZE};
 use windows_sys::Win32::Graphics::Gdi::{
-    AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
-    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, DrawTextW,
-    GdiFlush, GetDC, HBITMAP, HDC, HFONT, HGDIOBJ, ReleaseDC, SelectObject, SetBkMode,
-    SetTextColor, TRANSPARENT,
+    AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, BitBlt,
+    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DT_CALCRECT, DT_NOPREFIX, DT_SINGLELINE,
+    DeleteDC, DeleteObject, DrawTextW, GdiFlush, GetDC, HBITMAP, HDC, HFONT, HGDIOBJ, ReleaseDC,
+    SRCCOPY, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow};
 
+use crate::png_codec::{RgbaImage, encode_png};
+use crate::theme::{lerp_rgb, quota_spectrum_color};
 use crate::view_model::RgbColor;
 use crate::win32::platform::to_wide;
 
@@ -104,6 +114,15 @@ impl LayeredSurface {
         self.height
     }
 
+    fn pixels(&self) -> &[u8] {
+        let len = usize::try_from(self.width)
+            .unwrap_or(0)
+            .saturating_mul(usize::try_from(self.height).unwrap_or(0))
+            .saturating_mul(4);
+        // SAFETY: `self.bits` points to `width * height * 4` bytes allocated by `CreateDIBSection`.
+        unsafe { std::slice::from_raw_parts(self.bits, len) }
+    }
+
     fn pixels_mut(&mut self) -> &mut [u8] {
         let len = usize::try_from(self.width)
             .unwrap_or(0)
@@ -111,6 +130,42 @@ impl LayeredSurface {
             .saturating_mul(4);
         // SAFETY: `self.bits` points to `width * height * 4` bytes allocated by `CreateDIBSection`.
         unsafe { std::slice::from_raw_parts_mut(self.bits, len) }
+    }
+
+    /// Encodes the current DIB pixels into a straight-alpha RGBA PNG byte stream.
+    ///
+    /// # Errors
+    /// Returns an error if PNG encoding fails.
+    pub fn to_png_bytes(&self) -> Result<Vec<u8>, String> {
+        // SAFETY: Flushing pending GDI operations before reading DIB pixel buffer.
+        unsafe { GdiFlush() };
+        let w = u32::try_from(self.width).map_err(|_| "Invalid surface width".to_owned())?;
+        let h = u32::try_from(self.height).map_err(|_| "Invalid surface height".to_owned())?;
+        let bgra = self.pixels();
+        let mut rgba = vec![0_u8; bgra.len()];
+        let (src_chunks, _) = bgra.as_chunks::<4>();
+        let (dst_chunks, _) = rgba.as_chunks_mut::<4>();
+        for (src, dst) in src_chunks.iter().zip(dst_chunks.iter_mut()) {
+            let a = src[3];
+            if a == 0 {
+                dst[0] = 0;
+                dst[1] = 0;
+                dst[2] = 0;
+                dst[3] = 0;
+            } else if a == 255 {
+                dst[0] = src[2];
+                dst[1] = src[1];
+                dst[2] = src[0];
+                dst[3] = 255;
+            } else {
+                let af = u32::from(a);
+                dst[0] = ((u32::from(src[2]) * 255 + af / 2) / af).min(255) as u8;
+                dst[1] = ((u32::from(src[1]) * 255 + af / 2) / af).min(255) as u8;
+                dst[2] = ((u32::from(src[0]) * 255 + af / 2) / af).min(255) as u8;
+                dst[3] = a;
+            }
+        }
+        encode_png(w, h, &rgba)
     }
 
     /// Clears the entire surface to premultiplied `(r, g, b, a)`.
@@ -152,14 +207,146 @@ impl LayeredSurface {
         let dr = u32::from(pixels[idx + 2]);
         let da = u32::from(pixels[idx + 3]);
 
-        pixels[idx] = u8::try_from((u32::from(sb) + (db * inv) / 255).min(255)).unwrap_or(255);
-        pixels[idx + 1] = u8::try_from((u32::from(sg) + (dg * inv) / 255).min(255)).unwrap_or(255);
-        pixels[idx + 2] = u8::try_from((u32::from(sr) + (dr * inv) / 255).min(255)).unwrap_or(255);
-        pixels[idx + 3] = u8::try_from((sa + (da * inv) / 255).min(255)).unwrap_or(255);
+        pixels[idx] = (u32::from(sb) + (db * inv + 127) / 255).min(255) as u8;
+        pixels[idx + 1] = (u32::from(sg) + (dg * inv + 127) / 255).min(255) as u8;
+        pixels[idx + 2] = (u32::from(sr) + (dr * inv + 127) / 255).min(255) as u8;
+        pixels[idx + 3] = (sa + (da * inv + 127) / 255).min(255) as u8;
+    }
+
+    /// Blits a decoded straight-alpha RGBA image into `(dst_x, dst_y, dst_w, dst_h)`,
+    /// with optional circular clip and master opacity.
+    pub fn blit_rgba(
+        &mut self,
+        img: &RgbaImage,
+        dst_x: i32,
+        dst_y: i32,
+        dst_w: i32,
+        dst_h: i32,
+        circle_clip: bool,
+        master_alpha: u8,
+    ) {
+        if dst_w <= 0 || dst_h <= 0 || master_alpha == 0 {
+            return;
+        }
+        let scaled = img.resize_high_quality(
+            u32::try_from(dst_w).unwrap_or(1),
+            u32::try_from(dst_h).unwrap_or(1),
+        );
+        let cx = f64::from(dst_w) * 0.5;
+        let cy = f64::from(dst_h) * 0.5;
+        let radius = cx.min(cy);
+        let sw = usize::try_from(scaled.width).unwrap_or(1);
+
+        for ly in 0..dst_h {
+            let py = dst_y + ly;
+            if py < 0 || py >= self.height {
+                continue;
+            }
+            for lx in 0..dst_w {
+                let px = dst_x + lx;
+                if px < 0 || px >= self.width {
+                    continue;
+                }
+                let mut cov = 1.0_f64;
+                if circle_clip {
+                    let dx = (f64::from(lx) + 0.5) - cx;
+                    let dy = (f64::from(ly) + 0.5) - cy;
+                    let d = (dx * dx + dy * dy).sqrt() - radius;
+                    cov = (0.5 - d).clamp(0.0, 1.0);
+                    if cov <= 0.0 {
+                        continue;
+                    }
+                }
+                let idx =
+                    (usize::try_from(ly).unwrap_or(0) * sw + usize::try_from(lx).unwrap_or(0)) * 4;
+                if idx + 3 < scaled.rgba.len() {
+                    let sa = scaled.rgba[idx + 3];
+                    if sa == 0 {
+                        continue;
+                    }
+                    let a = (f64::from(sa) * (f64::from(master_alpha) / 255.0) * cov).round() as u8;
+                    self.blend_pixel(
+                        px,
+                        py,
+                        scaled.rgba[idx],
+                        scaled.rgba[idx + 1],
+                        scaled.rgba[idx + 2],
+                        a,
+                    );
+                }
+            }
+        }
+    }
+
+    /// Blits a decoded RGBA image preserving its aspect ratio inside `(dst_x, dst_y, box_w, box_h)`.
+    pub fn blit_rgba_contain(
+        &mut self,
+        img: &RgbaImage,
+        dst_x: i32,
+        dst_y: i32,
+        box_w: i32,
+        box_h: i32,
+        master_alpha: u8,
+    ) {
+        if box_w <= 0 || box_h <= 0 || img.width == 0 || img.height == 0 {
+            return;
+        }
+        let scale =
+            (f64::from(box_w) / f64::from(img.width)).min(f64::from(box_h) / f64::from(img.height));
+        let tw = (f64::from(img.width) * scale).round().max(1.0) as i32;
+        let th = (f64::from(img.height) * scale).round().max(1.0) as i32;
+        let ox = dst_x + (box_w - tw) / 2;
+        let oy = dst_y + (box_h - th) / 2;
+        self.blit_rgba(img, ox, oy, tw, th, false, master_alpha);
+    }
+
+    /// Draws a soft multi-step rounded rectangle drop shadow.
+    pub fn draw_round_rect_shadow(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        radius: i32,
+        offset_y: i32,
+        spread: i32,
+        max_alpha: u8,
+    ) {
+        if w <= 0 || h <= 0 || max_alpha == 0 || spread <= 0 {
+            return;
+        }
+        let r = radius.max(0).min(w / 2).min(h / 2);
+        let rf = f64::from(r);
+        let sf = f64::from(spread);
+        let sy = y + offset_y;
+        let x0 = (x - spread).max(0);
+        let y0 = (sy - spread).max(0);
+        let x1 = (x + w + spread).min(self.width);
+        let y1 = (sy + h + spread).min(self.height);
+        for py in y0..y1 {
+            for px in x0..x1 {
+                let d = round_rect_sdf(
+                    f64::from(px - x) + 0.5,
+                    f64::from(py - sy) + 0.5,
+                    f64::from(w),
+                    f64::from(h),
+                    rf,
+                );
+                if d < sf {
+                    let t = if d <= 0.0 {
+                        1.0
+                    } else {
+                        let u = 1.0 - (d / sf);
+                        u * u
+                    };
+                    let a = (f64::from(max_alpha) * t).round() as u8;
+                    self.blend_pixel(px, py, 0, 0, 0, a);
+                }
+            }
+        }
     }
 
     /// Draws a solid anti-aliased rounded rectangle.
-    #[allow(clippy::too_many_arguments)]
     pub fn fill_round_rect(
         &mut self,
         x: i32,
@@ -189,7 +376,6 @@ impl LayeredSurface {
                     rf,
                 );
                 if cov > 0.0 {
-                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                     let a = (f64::from(alpha) * cov).round() as u8;
                     self.blend_pixel(px, py, color.r, color.g, color.b, a);
                 }
@@ -197,8 +383,95 @@ impl LayeredSurface {
         }
     }
 
-    /// Draws a 1px rounded rectangle border.
-    #[allow(clippy::too_many_arguments)]
+    /// Draws an anti-aliased rounded rectangle filled with a vertical 2-stop gradient.
+    pub fn fill_round_rect_vgradient(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        radius: i32,
+        top: RgbColor,
+        bottom: RgbColor,
+        alpha: u8,
+    ) {
+        if w <= 0 || h <= 0 || alpha == 0 {
+            return;
+        }
+        let r = radius.max(0).min(w / 2).min(h / 2);
+        let rf = f64::from(r);
+        let x0 = x.max(0);
+        let y0 = y.max(0);
+        let x1 = (x + w).min(self.width);
+        let y1 = (y + h).min(self.height);
+        let hf = f64::from(h.max(1));
+        for py in y0..y1 {
+            let t = f64::from(py - y) / hf;
+            let color = lerp_rgb(top, bottom, t);
+            for px in x0..x1 {
+                let cov = round_rect_coverage(
+                    f64::from(px - x) + 0.5,
+                    f64::from(py - y) + 0.5,
+                    f64::from(w),
+                    f64::from(h),
+                    rf,
+                );
+                if cov > 0.0 {
+                    let a = (f64::from(alpha) * cov).round() as u8;
+                    self.blend_pixel(px, py, color.r, color.g, color.b, a);
+                }
+            }
+        }
+    }
+
+    /// Draws the 4-stop `QuotaBar` spectrum progress bar clipped to `percent%` inside `(x, y, w, h)`.
+    pub fn fill_spectrum_progress(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        radius: i32,
+        percent: i32,
+        track: RgbColor,
+    ) {
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        self.fill_round_rect(x, y, w, h, radius, track, 255);
+        let pct = percent.clamp(0, 100);
+        let fill_w = (f64::from(w) * f64::from(pct) / 100.0).round() as i32;
+        if fill_w <= 0 {
+            return;
+        }
+        let fill_w = fill_w.min(w);
+        let r = radius.max(0).min(fill_w / 2).min(h / 2);
+        let rf = f64::from(r);
+        let x0 = x.max(0);
+        let y0 = y.max(0);
+        let x1 = (x + fill_w).min(self.width);
+        let y1 = (y + h).min(self.height);
+        let wf = f64::from(w.max(1));
+        for py in y0..y1 {
+            for px in x0..x1 {
+                let cov = round_rect_coverage(
+                    f64::from(px - x) + 0.5,
+                    f64::from(py - y) + 0.5,
+                    f64::from(fill_w),
+                    f64::from(h),
+                    rf,
+                );
+                if cov > 0.0 {
+                    let t = f64::from(px - x) / wf;
+                    let c = quota_spectrum_color(t);
+                    let a = (255.0 * cov).round() as u8;
+                    self.blend_pixel(px, py, c.r, c.g, c.b, a);
+                }
+            }
+        }
+    }
+
+    /// Draws a 1px anti-aliased rounded rectangle border.
     pub fn stroke_round_rect(
         &mut self,
         x: i32,
@@ -209,11 +482,28 @@ impl LayeredSurface {
         color: RgbColor,
         alpha: u8,
     ) {
-        if w <= 2 || h <= 2 || alpha == 0 {
+        self.stroke_round_rect_thick(x, y, w, h, radius, 1.0, color, alpha);
+    }
+
+    /// Draws an anti-aliased rounded rectangle border of thickness `thickness` pixels.
+    pub fn stroke_round_rect_thick(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        radius: i32,
+        thickness: f64,
+        color: RgbColor,
+        alpha: u8,
+    ) {
+        if w <= 2 || h <= 2 || alpha == 0 || thickness <= 0.0 {
             return;
         }
         let r = radius.max(0).min(w / 2).min(h / 2);
         let rf = f64::from(r);
+        let half = thickness * 0.5;
+        let center_offset = -half;
         let x0 = x.max(0);
         let y0 = y.max(0);
         let x1 = (x + w).min(self.width);
@@ -223,10 +513,10 @@ impl LayeredSurface {
                 let lx = f64::from(px - x) + 0.5;
                 let ly = f64::from(py - y) + 0.5;
                 let dist = round_rect_sdf(lx, ly, f64::from(w), f64::from(h), rf);
-                if (-1.25..=0.5).contains(&dist) {
-                    let edge = (1.0 - (dist + 0.35).abs()).clamp(0.0, 1.0);
-                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                    let a = (f64::from(alpha) * edge).round() as u8;
+                let band = (dist - center_offset).abs() - half;
+                let cov = (0.5 - band).clamp(0.0, 1.0);
+                if cov > 0.0 {
+                    let a = (f64::from(alpha) * cov).round() as u8;
                     self.blend_pixel(px, py, color.r, color.g, color.b, a);
                 }
             }
@@ -235,13 +525,12 @@ impl LayeredSurface {
 
     /// Draws an anti-aliased filled circle.
     pub fn fill_circle(&mut self, cx: f64, cy: f64, radius: f64, color: RgbColor, alpha: u8) {
-        #[allow(clippy::cast_possible_truncation)]
+        if radius <= 0.0 || alpha == 0 {
+            return;
+        }
         let x0 = (cx - radius - 1.0).floor() as i32;
-        #[allow(clippy::cast_possible_truncation)]
         let y0 = (cy - radius - 1.0).floor() as i32;
-        #[allow(clippy::cast_possible_truncation)]
         let x1 = (cx + radius + 1.0).ceil() as i32;
-        #[allow(clippy::cast_possible_truncation)]
         let y1 = (cy + radius + 1.0).ceil() as i32;
         for py in y0.max(0)..y1.min(self.height) {
             for px in x0.max(0)..x1.min(self.width) {
@@ -250,9 +539,178 @@ impl LayeredSurface {
                 let d = (dx * dx + dy * dy).sqrt() - radius;
                 let cov = (0.5 - d).clamp(0.0, 1.0);
                 if cov > 0.0 {
-                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
                     let a = (f64::from(alpha) * cov).round() as u8;
                     self.blend_pixel(px, py, color.r, color.g, color.b, a);
+                }
+            }
+        }
+    }
+
+    /// Draws an anti-aliased filled ellipse.
+    pub fn fill_ellipse(&mut self, cx: f64, cy: f64, rx: f64, ry: f64, color: RgbColor, alpha: u8) {
+        if rx <= 0.0 || ry <= 0.0 || alpha == 0 {
+            return;
+        }
+        let x0 = (cx - rx - 1.0).floor() as i32;
+        let y0 = (cy - ry - 1.0).floor() as i32;
+        let x1 = (cx + rx + 1.0).ceil() as i32;
+        let y1 = (cy + ry + 1.0).ceil() as i32;
+        let inv_min = 1.0 / rx.min(ry);
+        for py in y0.max(0)..y1.min(self.height) {
+            for px in x0.max(0)..x1.min(self.width) {
+                let nx = ((f64::from(px) + 0.5) - cx) / rx;
+                let ny = ((f64::from(py) + 0.5) - cy) / ry;
+                let len = (nx * nx + ny * ny).sqrt();
+                let d = (len - 1.0) / inv_min;
+                let cov = (0.5 - d).clamp(0.0, 1.0);
+                if cov > 0.0 {
+                    let a = (f64::from(alpha) * cov).round() as u8;
+                    self.blend_pixel(px, py, color.r, color.g, color.b, a);
+                }
+            }
+        }
+    }
+
+    /// Draws an anti-aliased circle stroke of thickness `thickness`.
+    pub fn stroke_circle(
+        &mut self,
+        cx: f64,
+        cy: f64,
+        radius: f64,
+        thickness: f64,
+        color: RgbColor,
+        alpha: u8,
+    ) {
+        if radius <= 0.0 || thickness <= 0.0 || alpha == 0 {
+            return;
+        }
+        let half = thickness * 0.5;
+        let x0 = (cx - radius - half - 1.0).floor() as i32;
+        let y0 = (cy - radius - half - 1.0).floor() as i32;
+        let x1 = (cx + radius + half + 1.0).ceil() as i32;
+        let y1 = (cy + radius + half + 1.0).ceil() as i32;
+        for py in y0.max(0)..y1.min(self.height) {
+            for px in x0.max(0)..x1.min(self.width) {
+                let dx = (f64::from(px) + 0.5) - cx;
+                let dy = (f64::from(py) + 0.5) - cy;
+                let d = ((dx * dx + dy * dy).sqrt() - radius).abs() - half;
+                let cov = (0.5 - d).clamp(0.0, 1.0);
+                if cov > 0.0 {
+                    let a = (f64::from(alpha) * cov).round() as u8;
+                    self.blend_pixel(px, py, color.r, color.g, color.b, a);
+                }
+            }
+        }
+    }
+
+    /// Draws an anti-aliased line segment with rounded caps.
+    pub fn draw_line_aa(
+        &mut self,
+        x0: f64,
+        y0: f64,
+        x1: f64,
+        y1: f64,
+        thickness: f64,
+        color: RgbColor,
+        alpha: u8,
+    ) {
+        if thickness <= 0.0 || alpha == 0 {
+            return;
+        }
+        let half = thickness * 0.5;
+        let min_x = (x0.min(x1) - half - 1.0).floor() as i32;
+        let min_y = (y0.min(y1) - half - 1.0).floor() as i32;
+        let max_x = (x0.max(x1) + half + 1.0).ceil() as i32;
+        let max_y = (y0.max(y1) + half + 1.0).ceil() as i32;
+        let vx = x1 - x0;
+        let vy = y1 - y0;
+        let len_sq = vx * vx + vy * vy;
+        for py in min_y.max(0)..max_y.min(self.height) {
+            for px in min_x.max(0)..max_x.min(self.width) {
+                let fx = f64::from(px) + 0.5;
+                let fy = f64::from(py) + 0.5;
+                let t = if len_sq > 1e-6 {
+                    (((fx - x0) * vx + (fy - y0) * vy) / len_sq).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let cx = x0 + vx * t;
+                let cy = y0 + vy * t;
+                let d = ((fx - cx).powi(2) + (fy - cy).powi(2)).sqrt() - half;
+                let cov = (0.5 - d).clamp(0.0, 1.0);
+                if cov > 0.0 {
+                    let a = (f64::from(alpha) * cov).round() as u8;
+                    self.blend_pixel(px, py, color.r, color.g, color.b, a);
+                }
+            }
+        }
+    }
+
+    /// Draws an anti-aliased quadratic Bezier curve using short line segments.
+    pub fn draw_quad_bezier_aa(
+        &mut self,
+        p0: (f64, f64),
+        p1: (f64, f64),
+        p2: (f64, f64),
+        thickness: f64,
+        color: RgbColor,
+        alpha: u8,
+    ) {
+        let steps = 12;
+        let mut prev = p0;
+        for i in 1..=steps {
+            let t = f64::from(i) / f64::from(steps);
+            let mt = 1.0 - t;
+            let nx = mt * mt * p0.0 + 2.0 * mt * t * p1.0 + t * t * p2.0;
+            let ny = mt * mt * p0.1 + 2.0 * mt * t * p1.1 + t * t * p2.1;
+            self.draw_line_aa(prev.0, prev.1, nx, ny, thickness, color, alpha);
+            prev = (nx, ny);
+        }
+    }
+
+    /// Draws an anti-aliased filled triangle.
+    pub fn fill_triangle(
+        &mut self,
+        p0: (f64, f64),
+        p1: (f64, f64),
+        p2: (f64, f64),
+        color: RgbColor,
+        alpha: u8,
+    ) {
+        if alpha == 0 {
+            return;
+        }
+        let min_x = (p0.0.min(p1.0).min(p2.0) - 1.0).floor() as i32;
+        let min_y = (p0.1.min(p1.1).min(p2.1) - 1.0).floor() as i32;
+        let max_x = (p0.0.max(p1.0).max(p2.0) + 1.0).ceil() as i32;
+        let max_y = (p0.1.max(p1.1).max(p2.1) + 1.0).ceil() as i32;
+
+        // Ensure counter-clockwise orientation for signed edge distances.
+        let cross = (p1.0 - p0.0) * (p2.1 - p0.1) - (p1.1 - p0.1) * (p2.0 - p0.0);
+        if cross.abs() < 1e-6 {
+            return;
+        }
+        let (a, b, c) = if cross > 0.0 {
+            (p0, p1, p2)
+        } else {
+            (p0, p2, p1)
+        };
+        let edge_dist = |p: (f64, f64), e0: (f64, f64), e1: (f64, f64)| -> f64 {
+            let ex = e1.0 - e0.0;
+            let ey = e1.1 - e0.1;
+            let len = (ex * ex + ey * ey).sqrt().max(1e-6);
+            ((p.0 - e0.0) * ey - (p.1 - e0.1) * ex) / len
+        };
+        for py in min_y.max(0)..max_y.min(self.height) {
+            for px in min_x.max(0)..max_x.min(self.width) {
+                let p = (f64::from(px) + 0.5, f64::from(py) + 0.5);
+                let d = edge_dist(p, a, b)
+                    .max(edge_dist(p, b, c))
+                    .max(edge_dist(p, c, a));
+                let cov = (0.5 - d).clamp(0.0, 1.0);
+                if cov > 0.0 {
+                    let al = (f64::from(alpha) * cov).round() as u8;
+                    self.blend_pixel(px, py, color.r, color.g, color.b, al);
                 }
             }
         }
@@ -265,61 +723,44 @@ impl LayeredSurface {
         }
     }
 
-    /// Draws the `QuotaBar` vector battery mood mascot inside `(x, y, size, size)`.
-    #[allow(clippy::too_many_arguments)]
-    pub fn draw_mood_icon(
-        &mut self,
-        x: i32,
-        y: i32,
-        size: i32,
-        mood: QuotaMood,
-        show_character: bool,
-        celebrating: bool,
-        dark: bool,
-    ) {
-        let accent = match mood {
-            QuotaMood::Good | QuotaMood::Recovered => RgbColor::new(46, 179, 89),
-            QuotaMood::Low => RgbColor::new(240, 148, 36),
-            QuotaMood::Exhausted => RgbColor::new(224, 62, 62),
-            QuotaMood::Unavailable => RgbColor::new(138, 144, 158),
-        };
-        let cx = f64::from(x) + f64::from(size) * 0.5;
-        let cy = f64::from(y) + f64::from(size) * 0.5;
-        if !show_character {
-            // Classic QuotaBar ring icon.
-            let ring_bg = if dark {
-                RgbColor::new(38, 44, 58)
-            } else {
-                RgbColor::new(236, 240, 248)
-            };
-            self.fill_circle(cx, cy, f64::from(size) * 0.44, accent, 255);
-            self.fill_circle(cx, cy, f64::from(size) * 0.28, ring_bg, 255);
-            return;
-        }
-        // Battery character body + cap + expressive eyes.
-        let bw = (size * 72) / 100;
-        let bh = (size * 68) / 100;
-        let bx = x + (size - bw) / 2;
-        let by = y + (size - bh) / 2 + 2;
-        let cap_w = (bw * 44) / 100;
-        self.fill_round_rect(bx + (bw - cap_w) / 2, by - 3, cap_w, 4, 2, accent, 255);
-        self.fill_round_rect(bx, by, bw, bh, 5, accent, 255);
-        let eye = RgbColor::new(255, 255, 255);
-        let eye_y = f64::from(by) + f64::from(bh) * 0.44;
-        self.fill_circle(f64::from(bx) + f64::from(bw) * 0.34, eye_y, 1.8, eye, 255);
-        self.fill_circle(f64::from(bx) + f64::from(bw) * 0.66, eye_y, 1.8, eye, 255);
-        if celebrating {
-            let gold = RgbColor::new(255, 212, 64);
-            self.fill_circle(f64::from(x + 3), f64::from(y + 4), 2.2, gold, 255);
-            self.fill_circle(f64::from(x + size - 3), f64::from(y + 5), 1.8, gold, 255);
+    /// Draws a vertical 1px divider line.
+    pub fn draw_vline(&mut self, x: i32, y: i32, h: i32, color: RgbColor, alpha: u8) {
+        for py in y.max(0)..(y + h).min(self.height) {
+            self.blend_pixel(x, py, color.r, color.g, color.b, alpha);
         }
     }
 
+    /// Measures single-line UTF-16 text width in pixels using GDI `DrawTextW(..., DT_CALCRECT)`.
+    #[must_use]
+    pub(crate) fn measure_text_width(&self, text: &str, font: HFONT) -> i32 {
+        if text.is_empty() {
+            return 0;
+        }
+        // SAFETY: Selecting valid font into our owned memory DC.
+        let old_font = unsafe { SelectObject(self.hdc, font) };
+        let wide = to_wide(text);
+        let mut rect = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        // SAFETY: Measuring UTF-16 string bounds using `DT_CALCRECT`.
+        let _ = unsafe {
+            DrawTextW(
+                self.hdc,
+                wide.as_ptr(),
+                i32::try_from(wide.len().saturating_sub(1)).unwrap_or(0),
+                &raw mut rect,
+                DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX,
+            )
+        };
+        // SAFETY: Restoring previous font on our memory DC.
+        unsafe { SelectObject(self.hdc, old_font) };
+        (rect.right - rect.left).max(0)
+    }
+
     /// Draws UTF-16 text into `(x, y, w, h)` using GDI `DrawTextW`, preserving alpha on layered surfaces.
-    ///
-    /// Because GDI `DrawTextW` clears the alpha byte of touched pixels to 0, we snapshot the
-    /// bounding region before `DrawTextW` and restore opaque premultiplied alpha for drawn glyphs.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw_text(
         &mut self,
         text: &str,
@@ -353,8 +794,6 @@ impl LayeredSurface {
                 let dst_off = row * rw * 4;
                 before[dst_off..dst_off + rw * 4]
                     .copy_from_slice(&pixels[src_off..src_off + rw * 4]);
-                // Temporarily tag alpha as 0xFE so any pixel touched by GDI (which sets alpha to 0)
-                // can be distinguished accurately.
                 for px in 0..rw {
                     pixels[src_off + px * 4 + 3] = 0xFE;
                 }
@@ -381,7 +820,7 @@ impl LayeredSurface {
                 wide.as_ptr(),
                 i32::try_from(wide.len().saturating_sub(1)).unwrap_or(0),
                 &raw mut rect,
-                flags,
+                flags | DT_NOPREFIX,
             )
         };
         // SAFETY: Restoring previous font on our memory DC.
@@ -398,11 +837,8 @@ impl LayeredSurface {
                 let p = src_off + px * 4;
                 let b = dst_off + px * 4;
                 if pixels[p + 3] == 0xFE {
-                    // Untouched pixel: restore original alpha byte.
                     pixels[p + 3] = before[b + 3];
                 } else {
-                    // GDI wrote anti-aliased RGB into this pixel and cleared alpha to 0.
-                    // Restore opaque alpha (`255`) so the glyph is crisp and premultiplied.
                     pixels[p + 3] = 255;
                 }
             }
@@ -438,6 +874,24 @@ impl LayeredSurface {
             )
         };
     }
+
+    /// Blits this double-buffered surface onto a standard window's `WM_PAINT` device context.
+    pub(crate) fn blit_to_hdc(&self, dst_hdc: HDC, dst_x: i32, dst_y: i32) {
+        // SAFETY: `dst_hdc` is a valid paint DC and `self.hdc` holds our owned DIB.
+        let _ = unsafe {
+            BitBlt(
+                dst_hdc,
+                dst_x,
+                dst_y,
+                self.width,
+                self.height,
+                self.hdc,
+                0,
+                0,
+                SRCCOPY,
+            )
+        };
+    }
 }
 
 impl Drop for LayeredSurface {
@@ -453,9 +907,9 @@ impl Drop for LayeredSurface {
 
 fn premul(r: u8, g: u8, b: u8, a: u8) -> (u8, u8, u8) {
     let fa = u32::from(a);
-    let pr = u8::try_from((u32::from(r) * fa) / 255).unwrap_or(0);
-    let pg = u8::try_from((u32::from(g) * fa) / 255).unwrap_or(0);
-    let pb = u8::try_from((u32::from(b) * fa) / 255).unwrap_or(0);
+    let pr = ((u32::from(r) * fa + 127) / 255) as u8;
+    let pg = ((u32::from(g) * fa + 127) / 255) as u8;
+    let pb = ((u32::from(b) * fa + 127) / 255) as u8;
     (pr, pg, pb)
 }
 
@@ -473,5 +927,4 @@ fn round_rect_coverage(px: f64, py: f64, w: f64, h: f64, r: f64) -> f64 {
     (0.5 - round_rect_sdf(px, py, w, h, r)).clamp(0.0, 1.0)
 }
 
-/// Suppresses unused import warning if `null` is not needed in certain configurations.
 const _: *const u16 = null();
