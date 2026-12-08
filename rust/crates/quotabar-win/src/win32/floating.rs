@@ -28,21 +28,22 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, HWND_TOPMOST,
-    IDC_HAND, LoadCursorW, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-    SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_DPICHANGED,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WNDCLASSEXW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    IDC_HAND, IDC_SIZEALL, LoadCursorW, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetCursor, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP,
+    WM_SETCURSOR, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_POPUP,
 };
 
 use crate::assets;
-use crate::theme::{TactileButtonState, TactileButtonVariant, UiTheme, readable_quota_accent};
+use crate::theme::{UiTheme, vibrant_quota_accent};
 use crate::view_model::{AppCommand, FloatingRenderState, RgbColor};
 use crate::win32::dib::LayeredSurface;
 use crate::win32::platform::{
-    contains_cjk, create_ui_font, create_ui_font_for_lang, current_hinstance, cursor_pos,
-    dpi_scale_for_window, to_wide, window_rect, work_area_for_point,
+    contains_cjk, create_ui_font_for_lang, current_hinstance, cursor_pos, dpi_scale_for_window,
+    to_wide, window_rect, work_area_for_point,
 };
-use crate::win32::widgets::{UiRect, draw_mood_mascot, draw_tactile_button};
+use crate::win32::widgets::{UiRect, draw_mood_mascot};
 
 const FLOATING_CLASS: &str = "QuotaBarFloatingWindow";
 
@@ -65,6 +66,7 @@ struct FloatingWindowState {
     dragging: bool,
     close_rect_px: UiRect,
     close_hovered: bool,
+    last_render: Option<FloatingRenderState>,
 }
 
 /// Manages the native Win32 layered floating bar window.
@@ -121,6 +123,7 @@ impl FloatingWindow {
             dragging: false,
             close_rect_px: UiRect::empty(),
             close_hovered: false,
+            last_render: None,
         });
         let state_ptr = Box::into_raw(state);
         if !hwnd.is_null() {
@@ -189,9 +192,9 @@ impl FloatingWindow {
 
         if !self.state_ptr.is_null() {
             // SAFETY: `self.state_ptr` is owned by `self` and accessed only on the UI thread.
-            unsafe {
-                (*self.state_ptr).close_rect_px = close_rect;
-            }
+            let st = unsafe { &mut *self.state_ptr };
+            st.close_rect_px = close_rect;
+            st.last_render = Some(state.clone());
         }
 
         let width_px = surface.width();
@@ -273,22 +276,22 @@ fn render_floating_surface_with_layout(
             .rows
             .iter()
             .any(|r| contains_cjk(&r.period_label) || contains_cjk(&r.reset_text));
-    let font_regular = create_ui_font_for_lang(s(12.5), false, true, cjk);
-    let font_bold = create_ui_font_for_lang(s(13.5), true, false, cjk);
-    let font_reset = create_ui_font_for_lang(s(12.0), false, false, cjk);
+    let font_regular = create_ui_font_for_lang(s(11.5), false, true, cjk);
+    let font_bold = create_ui_font_for_lang(s(12.0), true, false, cjk);
+    let font_reset = create_ui_font_for_lang(s(11.5), false, false, cjk);
 
-    // Measure text accurately using a tiny scratch surface so width never clips CJK/English rows.
+    // Measure text accurately using a tiny scratch surface so width hugs content tightly without clipping.
     let probe = LayeredSurface::new(16, 16)?;
     let (label_w, pct_w, content_w) = if let Some(phase_text) = &state.phase_text {
         let pw = probe.measure_text_width(phase_text, font_regular);
-        (s(50.0), s(42.0), pw + s(8.0))
+        (s(40.0), s(36.0), pw + s(8.0))
     } else {
-        let mut max_label = s(48.0);
-        let mut max_pct = s(42.0);
-        let mut max_reset = s(72.0);
+        let mut max_label = s(34.0);
+        let mut max_pct = s(34.0);
+        let mut max_reset = s(24.0);
         for row in &state.rows {
             max_label =
-                max_label.max(probe.measure_text_width(&row.period_label, font_regular) + s(8.0));
+                max_label.max(probe.measure_text_width(&row.period_label, font_regular) + s(7.0));
             max_pct = max_pct.max(probe.measure_text_width(&row.percent_text, font_bold) + s(6.0));
             max_reset =
                 max_reset.max(probe.measure_text_width(&row.reset_text, font_reset) + s(4.0));
@@ -298,9 +301,9 @@ fn render_floating_surface_with_layout(
 
     let icon_size = s(24.0);
     let icon_x = s(8.0);
-    let text_left = icon_x + icon_size + s(8.0);
-    let close_w = s(22.0);
-    let desired_w = (text_left + content_w + close_w + s(10.0)).clamp(s(220.0), s(440.0));
+    let text_left = icon_x + icon_size + s(7.0);
+    let close_w = s(20.0);
+    let desired_w = (text_left + content_w + close_w + s(10.0)).clamp(s(164.0), s(420.0));
     let height_px = s(f64::from(state.logical_height.max(36)));
 
     let mut surface = LayeredSurface::new(desired_w, height_px)?;
@@ -394,7 +397,7 @@ fn render_floating_surface_with_layout(
         );
     } else {
         let row_count = i32::try_from(state.rows.len().max(1)).unwrap_or(1);
-        let pad_v = s(2.0);
+        let pad_v = s(4.0);
         let row_h = (h - pad_v * 2) / row_count;
         for (idx, row) in state.rows.iter().enumerate() {
             let ry = pad_v + i32::try_from(idx).unwrap_or(0) * row_h;
@@ -413,7 +416,7 @@ fn render_floating_surface_with_layout(
                 .trim_end_matches('%')
                 .parse::<i32>()
                 .ok()
-                .map_or(row.accent, |pct| readable_quota_accent(pct, state.dark));
+                .map_or(row.accent, |pct| vibrant_quota_accent(pct, state.dark));
             surface.draw_text(
                 &row.percent_text,
                 text_left + label_w,
@@ -440,23 +443,33 @@ fn render_floating_surface_with_layout(
     }
 
     if state.show_close_button {
-        let close_font = create_ui_font(s(16.0), false, false);
-        draw_tactile_button(
-            &mut surface,
-            close_rect,
-            "×",
-            close_font,
-            TactileButtonVariant::Ghost,
-            if close_hovered {
-                TactileButtonState::Hover
+        if close_hovered {
+            let hover_bg = if state.dark {
+                RgbColor::new(255, 255, 255)
             } else {
-                TactileButtonState::Normal
-            },
-            state.dark,
-            scale,
-        );
-        // SAFETY: Deleting temporary GDI close font created above.
-        unsafe { DeleteObject(close_font) };
+                RgbColor::new(15, 23, 42)
+            };
+            surface.fill_round_rect(
+                close_rect.x,
+                close_rect.y,
+                close_rect.w,
+                close_rect.h,
+                close_rect.w / 2,
+                hover_bg,
+                if state.dark { 34 } else { 22 },
+            );
+        }
+        let cx = f64::from(close_rect.x) + f64::from(close_rect.w) * 0.5;
+        let cy = f64::from(close_rect.y) + f64::from(close_rect.h) * 0.5;
+        let arm = 3.8 * scale;
+        let thick = (1.45 * scale).max(1.2);
+        let x_col = if close_hovered {
+            text_color
+        } else {
+            theme.muted
+        };
+        surface.draw_line_aa(cx - arm, cy - arm, cx + arm, cy + arm, thick, x_col, 240);
+        surface.draw_line_aa(cx + arm, cy - arm, cx - arm, cy + arm, thick, x_col, 240);
     }
 
     // SAFETY: Deleting temporary GDI fonts created above.
@@ -467,6 +480,27 @@ fn render_floating_surface_with_layout(
     unsafe { DeleteObject(font_reset) };
 
     Some((surface, close_rect))
+}
+
+fn repaint_floating_in_place(hwnd: HWND, state: &mut FloatingWindowState) {
+    let Some(render) = state.last_render.clone() else {
+        return;
+    };
+    let Some(rect) = window_rect(hwnd) else {
+        return;
+    };
+    let scale = dpi_scale_for_window(hwnd);
+    if let Some((surface, close_rect)) =
+        render_floating_surface_with_layout(&render, scale, state.close_hovered)
+    {
+        state.close_rect_px = close_rect;
+        surface.present_to_layered_window(
+            hwnd,
+            rect.x.round() as i32,
+            rect.y.round() as i32,
+            render.window_alpha,
+        );
+    }
 }
 
 #[allow(clippy::too_many_lines)]
@@ -489,7 +523,11 @@ unsafe extern "system" fn floating_wnd_proc(
         WM_MOUSEMOVE => {
             let lx = i32::from((lparam & 0xFFFF) as i16);
             let ly = i32::from(((lparam >> 16) & 0xFFFF) as i16);
-            state.close_hovered = state.close_rect_px.contains(lx, ly);
+            let next_close_hover = state.close_rect_px.contains(lx, ly);
+            if next_close_hover != state.close_hovered {
+                state.close_hovered = next_close_hover;
+                repaint_floating_in_place(hwnd, state);
+            }
 
             if !state.tracking_leave {
                 let mut tme = TRACKMOUSEEVENT {
@@ -542,11 +580,26 @@ unsafe extern "system" fn floating_wnd_proc(
         }
         WM_MOUSELEAVE => {
             state.tracking_leave = false;
-            state.close_hovered = false;
+            if state.close_hovered {
+                state.close_hovered = false;
+                repaint_floating_in_place(hwnd, state);
+            }
             let _ = state
                 .tx
                 .send(FloatingUiEvent::Command(AppCommand::FloatingHover(false)));
             0
+        }
+        WM_SETCURSOR => {
+            let cursor_id = if state.dragging {
+                IDC_SIZEALL
+            } else {
+                IDC_HAND
+            };
+            // SAFETY: Loading standard Win32 hand or move cursor.
+            let cur = unsafe { LoadCursorW(null_mut(), cursor_id) };
+            // SAFETY: Applying cursor for the floating bar.
+            unsafe { SetCursor(cur) };
+            1
         }
         WM_LBUTTONDOWN => {
             let lx = i32::from((lparam & 0xFFFF) as i16);
