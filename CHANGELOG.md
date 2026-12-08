@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.0-beta.2](https://github.com/JaceHwang/QuotaBar/compare/v2.0.0-beta.1...v2.0.0-beta.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* **win:** align Win32 visual UI with WPF and macOS design ([#103](https://github.com/JaceHwang/QuotaBar/issues/103)) ([#104](https://github.com/JaceHwang/QuotaBar/issues/104)) ([3b13de7](https://github.com/JaceHwang/QuotaBar/commit/3b13de73503bdd34b21ee547a009207462d8e9f3))
+
 ## [2.0.0-beta.1](https://github.com/JaceHwang/QuotaBar/compare/v1.7.1-beta.2...v2.0.0-beta.1) (2026-12-06)
 
 
