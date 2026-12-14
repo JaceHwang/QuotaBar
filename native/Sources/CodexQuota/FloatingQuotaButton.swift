@@ -138,6 +138,8 @@ final class FloatingQuotaButton: NSObject {
             moodIcon.isHidden = !moodEnabled && !active
         }
         closeButton.buttonSize = .compact; closeButton.usesAutomaticHeight = false; closeButton.usesAccentFill = false; closeButton.variant = .ghost
+        closeButton.title = ""
+        closeButton.imagePosition = .imageOnly
         closeButton.isBordered = false
         closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close floating button")
         closeButton.imageScaling = .scaleProportionallyDown
