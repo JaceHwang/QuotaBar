@@ -326,6 +326,29 @@ pub fn readable_quota_accent(percent: i32, dark: bool) -> RgbColor {
     RgbColor::new(adjust(base.r), adjust(base.g), adjust(base.b))
 }
 
+/// Computes a vibrant, contrast-safe quota accent color for the floating bar and detail card.
+///
+/// Keeps greens (`100%`) and reds (`0%`) vibrant while gently toning down bright yellows/limes
+/// on light backgrounds so every percentage stays legible without turning reds muddy.
+#[must_use]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+pub fn vibrant_quota_accent(percent: i32, dark: bool) -> RgbColor {
+    let base = RgbColor::for_remaining_percent(percent);
+    if dark {
+        return base;
+    }
+    let lum = 0.2126 * f64::from(base.r) + 0.7152 * f64::from(base.g) + 0.0722 * f64::from(base.b);
+    if lum <= 152.0 {
+        return base;
+    }
+    let factor = (144.0 / lum).clamp(0.68, 1.0);
+    RgbColor::new(
+        (f64::from(base.r) * factor).round().clamp(0.0, 255.0) as u8,
+        (f64::from(base.g) * factor).round().clamp(0.0, 255.0) as u8,
+        (f64::from(base.b) * factor).round().clamp(0.0, 255.0) as u8,
+    )
+}
+
 /// Samples the 4-stop horizontal spectrum gradient (`0%, 10%, 49%, 100%`) matching `DetailProgress`.
 #[must_use]
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
