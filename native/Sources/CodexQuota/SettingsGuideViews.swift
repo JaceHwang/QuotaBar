@@ -244,26 +244,38 @@ import QuotaCore
         // system's already-dimmed text makes disabled links illegible in dark mode.
         NSGraphicsContext.restoreGraphicsState()
         let foreground: NSColor
-        if isEnabled { foreground = darkFace ? .white : filled ? color(0x303640) : .labelColor }
-        else { foreground = darkFace ? NSColor.white.withAlphaComponent(0.65) : filled ? color(0x303640, alpha: 0.65) : .secondaryLabelColor }
+        if isEnabled {
+            if !filled && kind == .ghost, let tint = contentTintColor {
+                foreground = tint.blended(withFraction: hoverColor, of: .labelColor) ?? tint
+            } else {
+                foreground = darkFace ? .white : filled ? color(0x303640) : .labelColor
+            }
+        } else {
+            foreground = darkFace ? NSColor.white.withAlphaComponent(0.65) : filled ? color(0x303640, alpha: 0.65) : .secondaryLabelColor
+        }
         let font = NSFont.systemFont(ofSize: 14 * u, weight: .semibold)
         var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: foreground]
         if kind == .text { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
         if dark { let shadow = NSShadow(); shadow.shadowColor = NSColor.black.withAlphaComponent(0.28); shadow.shadowOffset = NSSize(width: 0, height: -u); attributes[.shadow] = shadow }
-        let hasLinkArrow = kind == .text && !title.isEmpty
-        let labelText = hasLinkArrow && title.hasSuffix("↗") ? String(title.dropLast()).trimmingCharacters(in: .whitespaces) : title
+        let effectiveTitle = imagePosition == .imageOnly ? "" : title
+        let hasLinkArrow = kind == .text && !effectiveTitle.isEmpty
+        let labelText = hasLinkArrow && effectiveTitle.hasSuffix("↗") ? String(effectiveTitle.dropLast()).trimmingCharacters(in: .whitespaces) : effectiveTitle
         let label = NSAttributedString(string: labelText, attributes: attributes)
         var arrowAttributes = attributes; arrowAttributes.removeValue(forKey: .underlineStyle)
-        let arrow = NSAttributedString(string: title.hasSuffix("↗") ? "↗" : "→", attributes: arrowAttributes)
+        let arrow = NSAttributedString(string: effectiveTitle.hasSuffix("↗") ? "↗" : "→", attributes: arrowAttributes)
         let arrowWidth: CGFloat = hasLinkArrow ? arrow.size().width + 6 * u : 0
-        let size = label.size(), iconWidth: CGFloat = image == nil ? 0 : (title.isEmpty ? 16 * u : 22 * u)
+        let size = labelText.isEmpty ? .zero : label.size()
+        let iconSide = image == nil ? 0 : (labelText.isEmpty ? min(16 * u, max(8, min(bounds.width, bounds.height) - 9)) : 16 * u)
+        let iconWidth: CGFloat = image == nil ? 0 : (labelText.isEmpty ? iconSide : 22 * u)
         let start = alignment == .left ? 12 * u : (bounds.width - size.width - iconWidth - arrowWidth) / 2, offset = -pressMove * u
         if let image {
-            let icon = image.copy() as! NSImage; icon.size = NSSize(width: 16 * u, height: 16 * u)
-            let rect = NSRect(x: start, y: (bounds.height - 16 * u) / 2 + offset, width: 16 * u, height: 16 * u)
+            let icon = image.copy() as! NSImage; icon.size = NSSize(width: iconSide, height: iconSide)
+            let rect = NSRect(x: start, y: (bounds.height - iconSide) / 2 + offset, width: iconSide, height: iconSide)
             let tinted = NSImage(size: rect.size, flipped: false) { area in icon.draw(in: area); foreground.setFill(); area.fill(using: .sourceIn); return true }; tinted.draw(in: rect)
         }
-        label.draw(at: CGPoint(x: start + iconWidth, y: (bounds.height - size.height) / 2 + offset))
+        if !labelText.isEmpty {
+            label.draw(at: CGPoint(x: start + iconWidth, y: (bounds.height - size.height) / 2 + offset))
+        }
         if hasLinkArrow { arrow.draw(at: CGPoint(x: start + iconWidth + size.width + 6 * u + 2 * u * hoverColor, y: (bounds.height - arrow.size().height) / 2 + offset)) }
         if window?.firstResponder === self { NSColor.keyboardFocusIndicatorColor.setStroke(); let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 2 * u, dy: 2 * u), xRadius: 8 * u, yRadius: 8 * u); ring.lineWidth = 2 * u; ring.stroke() }
     }

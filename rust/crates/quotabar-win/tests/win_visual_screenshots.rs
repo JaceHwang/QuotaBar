@@ -519,6 +519,44 @@ fn render_all_windows_ui_surfaces_and_export_screenshots() -> Result<(), String>
             2.0,
         ),
     )?;
+    // Compact floating bar with close button visible + 100%/0% vibrant colors (matches real Win11 report).
+    let compact_close = FloatingRenderState {
+        visible: true,
+        dark: false,
+        background_alpha: 242,
+        window_alpha: 255,
+        mood: QuotaMood::Exhausted,
+        show_mood_character: true,
+        celebrating: false,
+        has_unread: false,
+        show_close_button: true,
+        phase_text: None,
+        rows: vec![
+            FloatingQuotaRow {
+                period_label: "5 小时".to_owned(),
+                percent_text: "100%".to_owned(),
+                accent: RgbColor::for_remaining_percent(100),
+                reset_text: "· <1m".to_owned(),
+            },
+            FloatingQuotaRow {
+                period_label: "7 天".to_owned(),
+                percent_text: "0%".to_owned(),
+                accent: RgbColor::for_remaining_percent(0),
+                reset_text: "· <1m".to_owned(),
+            },
+        ],
+        tooltip: "QuotaBar 5h 100% · 7d 0%".to_owned(),
+        close_tooltip: "隐藏悬浮条".to_owned(),
+        logical_width: 200,
+        logical_height: 36,
+        saved_x: None,
+        saved_y: None,
+    };
+    verify_and_save(
+        out_dir.as_ref(),
+        "win-floating-close-zh-light.png",
+        render_floating_surface(&compact_close, 2.0),
+    )?;
 
     // 2. Detail Card (Light & Dark).
     verify_and_save(

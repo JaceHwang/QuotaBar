@@ -27,18 +27,22 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteObject,
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
+use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA,
-    GetWindowLongPtrW, HHOOK, HWND_TOPMOST, IDC_ARROW, LoadCursorW, MSLLHOOKSTRUCT, PostMessageW,
-    RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOSIZE, SetWindowLongPtrW,
-    SetWindowPos, SetWindowsHookExW, ShowWindow, UnhookWindowsHookEx, WH_MOUSE_LL, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WNDCLASSEXW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    GetWindowLongPtrW, HHOOK, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDC_SIZENS, LoadCursorW,
+    MSLLHOOKSTRUCT, PostMessageW, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
+    SWP_NOSIZE, SetCursor, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow,
+    UnhookWindowsHookEx, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_RBUTTONDOWN, WM_SETCURSOR, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
 
 use crate::assets;
-use crate::theme::{UiTheme, readable_quota_accent};
+use crate::theme::{UiTheme, vibrant_quota_accent};
 use crate::view_model::{AppCommand, DetailRenderState, RgbColor, SettingsPage};
 use crate::win32::dib::LayeredSurface;
 use crate::win32::platform::{
@@ -59,6 +63,16 @@ pub const WM_OUTSIDE_MOUSE_DOWN: u32 = 0x8000 + 20;
 static HOOK_TARGET_HWND: AtomicIsize = AtomicIsize::new(0);
 static HOOK_HANDLE: AtomicIsize = AtomicIsize::new(0);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DetailHoverTarget {
+    None,
+    Lock,
+    Tibo,
+    GitHub,
+    Settings,
+    ResizeGrip,
+}
+
 struct DetailWindowState {
     tx: mpsc::Sender<AppCommand>,
     lock_btn: UiRect,
@@ -66,12 +80,32 @@ struct DetailWindowState {
     github_btn: UiRect,
     settings_btn: UiRect,
     resize_grip: UiRect,
+    hovered: DetailHoverTarget,
+    tracking_leave: bool,
     resizing: bool,
     resize_start_y: f64,
     resize_start_height: f64,
     scroll_offset_px: i32,
     max_scroll_px: i32,
     last_render: Option<DetailRenderState>,
+}
+
+impl DetailWindowState {
+    fn hit_test(&self, px: i32, py: i32) -> DetailHoverTarget {
+        if self.lock_btn.contains(px, py) {
+            DetailHoverTarget::Lock
+        } else if self.tibo_btn.contains(px, py) {
+            DetailHoverTarget::Tibo
+        } else if self.github_btn.contains(px, py) {
+            DetailHoverTarget::GitHub
+        } else if self.settings_btn.contains(px, py) {
+            DetailHoverTarget::Settings
+        } else if self.resize_grip.contains(px, py) {
+            DetailHoverTarget::ResizeGrip
+        } else {
+            DetailHoverTarget::None
+        }
+    }
 }
 
 /// Manages the attached Detail Card popup and its on-demand `WH_MOUSE_LL` outside-click hook.
@@ -127,6 +161,8 @@ impl DetailWindow {
             github_btn: UiRect::empty(),
             settings_btn: UiRect::empty(),
             resize_grip: UiRect::empty(),
+            hovered: DetailHoverTarget::None,
+            tracking_leave: false,
             resizing: false,
             resize_start_y: 0.0,
             resize_start_height: 580.0,
@@ -364,7 +400,13 @@ fn render_detail_surface_with_layout(
     let width_px = (DETAIL_LOGICAL_WIDTH * scale).round() as i32;
     let height_px = (logical_h * scale).round() as i32;
     let mut surface = LayeredSurface::new(width_px, height_px)?;
-    let layout = paint_detail_surface(&mut surface, state, scale, scroll_offset);
+    let layout = paint_detail_surface(
+        &mut surface,
+        state,
+        scale,
+        scroll_offset,
+        DetailHoverTarget::None,
+    );
     Some((surface, layout))
 }
 
@@ -399,6 +441,7 @@ fn paint_detail_surface(
     state: &DetailRenderState,
     scale: f64,
     scroll_offset: i32,
+    hovered: DetailHoverTarget,
 ) -> DetailPaintLayout {
     let w = surface.width();
     let h = surface.height();
@@ -482,7 +525,8 @@ fn paint_detail_surface(
         s(26.0),
         s(24.0),
     );
-    let pin_fill = if state.locked {
+    let lock_hovered = hovered == DetailHoverTarget::Lock;
+    let pin_fill = if state.locked || lock_hovered {
         if state.dark {
             RgbColor::new(64, 68, 78)
         } else {
@@ -509,7 +553,7 @@ fn paint_detail_surface(
         lock_btn.h,
         s(8.0),
         badge_border,
-        140,
+        if lock_hovered { 220 } else { 140 },
     );
     draw_pin_icon(
         surface,
@@ -517,7 +561,11 @@ fn paint_detail_surface(
         lock_btn.y + s(4.0),
         s(16.0),
         state.locked,
-        if state.locked { fg } else { muted },
+        if state.locked || lock_hovered {
+            fg
+        } else {
+            muted
+        },
     );
 
     let Some(content) = &state.content else {
@@ -563,7 +611,7 @@ fn paint_detail_surface(
 
     // Primary & secondary quota progress bars (4-stop spectrum gradient!).
     for win in &content.quota_windows {
-        let accent = readable_quota_accent(win.remaining_percent, state.dark);
+        let accent = vibrant_quota_accent(win.remaining_percent, state.dark);
         let rem_text = format!("{}%", win.remaining_percent);
         surface.draw_text(
             &win.label,
@@ -739,7 +787,7 @@ fn paint_detail_surface(
             if row.value_style == QuotaDetailRowValueStyle::ResetCountdown {
                 let accent = row
                     .accent_remaining_percent
-                    .map_or(fg, |pct| readable_quota_accent(pct, state.dark));
+                    .map_or(fg, |pct| vibrant_quota_accent(pct, state.dark));
                 // Segment the full value first so `QuotaCountdownSegmenter` recognizes reset prefixes,
                 // then lift a trailing parenthesized date segment onto line 2.
                 let mut segments = QuotaCountdownSegmenter::segments(&row.value);
@@ -829,14 +877,23 @@ fn paint_detail_surface(
     surface.stroke_round_rect(0, 0, w, h, s(12.0), border, 220);
 
     let resize_grip = UiRect::new(pad, grip_top, bar_w, grip_h);
+    let grip_col = if hovered == DetailHoverTarget::ResizeGrip {
+        fg
+    } else {
+        muted
+    };
     surface.fill_round_rect(
         (w - s(22.0)) / 2,
         grip_top + s(5.0),
         s(22.0),
         s(3.0).max(2),
         s(2.0),
-        muted,
-        180,
+        grip_col,
+        if hovered == DetailHoverTarget::ResizeGrip {
+            235
+        } else {
+            180
+        },
     );
     surface.draw_hline(0, footer_top, w, border, 150);
 
@@ -877,6 +934,11 @@ fn paint_detail_surface(
     );
 
     // Tibo (X logo + underlined Tibo ↗).
+    let tibo_col = if hovered == DetailHoverTarget::Tibo {
+        fg
+    } else {
+        muted
+    };
     draw_x_logo(
         surface,
         tibo_btn.x + s(2.0),
@@ -892,24 +954,33 @@ fn paint_detail_surface(
         tibo_btn.w - s(17.0),
         tibo_btn.h,
         font_small,
-        muted,
+        tibo_col,
         DT_LEFT | DT_VCENTER | DT_SINGLELINE,
     );
     surface.draw_hline(
         tibo_btn.x + s(17.0),
         tibo_btn.y + tibo_btn.h / 2 + s(7.0),
         tibo_w,
-        muted,
-        160,
+        tibo_col,
+        if hovered == DetailHoverTarget::Tibo {
+            220
+        } else {
+            160
+        },
     );
 
     // GitHub (logo + underlined GitHub ↗).
+    let gh_col = if hovered == DetailHoverTarget::GitHub {
+        fg
+    } else {
+        muted
+    };
     draw_github_logo(
         surface,
         github_btn.x + s(2.0),
         github_btn.y + s(6.0),
         s(14.0),
-        muted,
+        gh_col,
     );
     let gh_w = surface.measure_text_width("GitHub", font_small);
     surface.draw_text(
@@ -919,24 +990,44 @@ fn paint_detail_surface(
         github_btn.w - s(19.0),
         github_btn.h,
         font_small,
-        muted,
+        gh_col,
         DT_LEFT | DT_VCENTER | DT_SINGLELINE,
     );
     surface.draw_hline(
         github_btn.x + s(19.0),
         github_btn.y + github_btn.h / 2 + s(7.0),
         gh_w,
-        muted,
-        160,
+        gh_col,
+        if hovered == DetailHoverTarget::GitHub {
+            220
+        } else {
+            160
+        },
     );
 
     // Settings gear icon.
+    let gear_hovered = hovered == DetailHoverTarget::Settings;
+    if gear_hovered {
+        surface.fill_round_rect(
+            settings_btn.x,
+            settings_btn.y,
+            settings_btn.w,
+            settings_btn.h,
+            s(7.0),
+            if state.dark {
+                RgbColor::new(255, 255, 255)
+            } else {
+                RgbColor::new(15, 23, 42)
+            },
+            if state.dark { 28 } else { 18 },
+        );
+    }
     draw_gear_icon(
         surface,
         settings_btn.x + s(4.0),
         settings_btn.y + s(5.0),
         s(16.0),
-        muted,
+        if gear_hovered { fg } else { muted },
     );
 
     // SAFETY: Deleting temporary fonts created above.
@@ -1023,13 +1114,54 @@ unsafe extern "system" fn detail_wnd_proc(
             0
         }
         WM_MOUSEMOVE => {
+            if !state.tracking_leave {
+                let mut tme = TRACKMOUSEEVENT {
+                    cbSize: u32::try_from(size_of::<TRACKMOUSEEVENT>()).unwrap_or(0),
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: hwnd,
+                    dwHoverTime: 0,
+                };
+                // SAFETY: `tme` is a valid `TRACKMOUSEEVENT` for our owned detail popup.
+                let _ = unsafe { TrackMouseEvent(&raw mut tme) };
+                state.tracking_leave = true;
+            }
             if state.resizing {
                 let scale = dpi_scale_for_window(hwnd);
                 let dy_dip = (cursor_pos().y - state.resize_start_y) / scale;
                 let next_h = (state.resize_start_height + dy_dip).max(220.0);
                 let _ = state.tx.send(AppCommand::DetailResizeHeight(next_h));
+            } else {
+                let px = i32::from((lparam & 0xFFFF) as i16);
+                let py = i32::from(((lparam >> 16) & 0xFFFF) as i16);
+                let next_hover = state.hit_test(px, py);
+                if next_hover != state.hovered {
+                    state.hovered = next_hover;
+                    repaint_detail_in_place(hwnd, state);
+                }
             }
             0
+        }
+        WM_MOUSELEAVE => {
+            state.tracking_leave = false;
+            if state.hovered != DetailHoverTarget::None {
+                state.hovered = DetailHoverTarget::None;
+                repaint_detail_in_place(hwnd, state);
+            }
+            0
+        }
+        WM_SETCURSOR => {
+            let cursor_id = if state.resizing || state.hovered == DetailHoverTarget::ResizeGrip {
+                IDC_SIZENS
+            } else if state.hovered != DetailHoverTarget::None {
+                IDC_HAND
+            } else {
+                IDC_ARROW
+            };
+            // SAFETY: Loading standard Win32 hand, resize, or arrow cursor.
+            let cur = unsafe { LoadCursorW(null_mut(), cursor_id) };
+            // SAFETY: Applying interactive cursor for the detail card.
+            unsafe { SetCursor(cur) };
+            1
         }
         WM_LBUTTONUP => {
             if state.resizing {
@@ -1051,32 +1183,42 @@ unsafe extern "system" fn detail_wnd_proc(
             .clamp(0, state.max_scroll_px);
             if next != state.scroll_offset_px {
                 state.scroll_offset_px = next;
-                if let (Some(render), Some(rect)) = (state.last_render.clone(), window_rect(hwnd)) {
-                    let scale = dpi_scale_for_window(hwnd);
-                    let w_px = rect.width.round() as i32;
-                    let h_px = rect.height.round() as i32;
-                    if let Some(mut surface) = LayeredSurface::new(w_px, h_px) {
-                        let layout = paint_detail_surface(&mut surface, &render, scale, next);
-                        state.lock_btn = layout.lock_btn;
-                        state.tibo_btn = layout.tibo_btn;
-                        state.github_btn = layout.github_btn;
-                        state.settings_btn = layout.settings_btn;
-                        state.resize_grip = layout.resize_grip;
-                        state.max_scroll_px = layout.max_scroll_px;
-                        surface.present_to_layered_window(
-                            hwnd,
-                            rect.x.round() as i32,
-                            rect.y.round() as i32,
-                            255,
-                        );
-                    }
-                }
+                repaint_detail_in_place(hwnd, state);
             }
             0
         }
         _ => {
             // SAFETY: Forwarding unhandled messages to default Win32 procedure.
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+    }
+}
+
+fn repaint_detail_in_place(hwnd: HWND, state: &mut DetailWindowState) {
+    if let (Some(render), Some(rect)) = (state.last_render.clone(), window_rect(hwnd)) {
+        let scale = dpi_scale_for_window(hwnd);
+        let w_px = rect.width.round() as i32;
+        let h_px = rect.height.round() as i32;
+        if let Some(mut surface) = LayeredSurface::new(w_px, h_px) {
+            let layout = paint_detail_surface(
+                &mut surface,
+                &render,
+                scale,
+                state.scroll_offset_px,
+                state.hovered,
+            );
+            state.lock_btn = layout.lock_btn;
+            state.tibo_btn = layout.tibo_btn;
+            state.github_btn = layout.github_btn;
+            state.settings_btn = layout.settings_btn;
+            state.resize_grip = layout.resize_grip;
+            state.max_scroll_px = layout.max_scroll_px;
+            surface.present_to_layered_window(
+                hwnd,
+                rect.x.round() as i32,
+                rect.y.round() as i32,
+                255,
+            );
         }
     }
 }
