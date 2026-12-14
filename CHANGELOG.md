@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.0-beta.3](https://github.com/JaceHwang/QuotaBar/compare/v2.0.0-beta.2...v2.0.0-beta.3) (2026-12-14)
+
+
+### Bug Fixes
+
+* **ui:** polish floating bar close button and detail hand cursors ([#106](https://github.com/JaceHwang/QuotaBar/issues/106)) ([#107](https://github.com/JaceHwang/QuotaBar/issues/107)) ([8499565](https://github.com/JaceHwang/QuotaBar/commit/84995654a0cc7c9510ee11bdd110c890fabe3b39))
+
 ## [2.0.0-beta.2](https://github.com/JaceHwang/QuotaBar/compare/v2.0.0-beta.1...v2.0.0-beta.2) (2026-12-08)
 
 
