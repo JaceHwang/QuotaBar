@@ -66,6 +66,8 @@ final class FloatingQuotaButtonTests: XCTestCase {
         button.show(summary: nil, theme: .light, tooltip: "Loading", fallback: "Loading", dimmed: false)
         XCTAssertTrue(button.closeButton.isHidden)
         XCTAssertEqual(button.closeButton.variant, .ghost, "Floating close remains a quiet icon action")
+        XCTAssertEqual(button.closeButton.title, "", "Icon-only close button must not render default NSButton title")
+        XCTAssertEqual(button.closeButton.imagePosition, .imageOnly, "Floating close button must be image-only")
         let frame = button.frame
         button.interaction.onHover?(true)
         XCTAssertFalse(button.closeButton.isHidden)

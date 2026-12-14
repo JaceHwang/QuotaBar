@@ -25,9 +25,10 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, HWND_TOPMOST,
-    IDC_ARROW, LoadCursorW, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-    SWP_NOSIZE, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_LBUTTONDOWN, WM_MOUSEMOVE,
-    WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    IDC_ARROW, IDC_HAND, LoadCursorW, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
+    SWP_NOSIZE, SetCursor, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_LBUTTONDOWN,
+    WM_MOUSEMOVE, WM_SETCURSOR, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
 
 use crate::assets;
@@ -488,6 +489,18 @@ unsafe extern "system" fn bubble_wnd_proc(
                 return 0;
             }
             0
+        }
+        WM_SETCURSOR => {
+            let cursor_id = if state.hovered_primary || state.hovered_ack {
+                IDC_HAND
+            } else {
+                IDC_ARROW
+            };
+            // SAFETY: Loading standard Win32 hand or arrow cursor.
+            let cur = unsafe { LoadCursorW(null_mut(), cursor_id) };
+            // SAFETY: Applying interactive cursor for the bubble buttons.
+            unsafe { SetCursor(cur) };
+            1
         }
         _ => {
             // SAFETY: Default window procedure for unhandled messages.
