@@ -103,6 +103,29 @@ def main():
             with (app / 'Contents/Info.plist').open('wb') as stream:
                 plistlib.dump(isolated_info, stream)
             subprocess.run(['codesign', '--force', '--sign', '-', str(app)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # Exercise the actual notification resource consumer, not just PNG existence.
+            # The build tree is hidden and this copy has an isolated preference identity.
+            probe_env = dict(os.environ, CFFIXED_USER_HOME=str(home))
+            executable = app / "Contents/MacOS" / isolated_info["CFBundleExecutable"]
+            probe = subprocess.run([str(executable), '--verify-bubble-resources'], env=probe_env,
+                                   capture_output=True, text=True, timeout=25)
+            assert probe.returncode == 0 and 'visible bubbles (4)' in probe.stdout, \
+                'Packaged bubble resource failure: ' + probe.stdout + probe.stderr
+            resources = app / 'Contents/Resources/CodexQuota_CodexQuota.bundle'
+            held = root / 'held-resource-bundle'
+            resources.rename(held)
+            try:
+                subprocess.run(['codesign', '--force', '--sign', '-', str(app)], check=True,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                missing = subprocess.run([str(executable), '--verify-bubble-resources'], env=probe_env,
+                                         capture_output=True, text=True, timeout=25)
+                assert missing.returncode == 2 and 'content survived' in missing.stdout, \
+                    'Missing bundle must fail safely, never trap: ' + missing.stdout + missing.stderr
+            finally:
+                held.rename(resources)
+                subprocess.run(['codesign', '--force', '--sign', '-', str(app)], check=True,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            print('PASS isolated packaged bubble artwork, visible panels and missing-bundle safety')
             stderr = root / 'stderr.txt'
             launcher = subprocess.Popen(['open', '-n', '-g', '-W', '--env', 'CFFIXED_USER_HOME=' + str(home),
                                          '--stdout', str(root / 'stdout.txt'), '--stderr', str(stderr), str(app)])

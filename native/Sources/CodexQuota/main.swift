@@ -4,6 +4,9 @@ import QuotaCore
 
 let application = NSApplication.shared
 application.setActivationPolicy(.accessory)
+if CommandLine.arguments.contains("--verify-bubble-resources") {
+    exit(BubbleResourceDiagnostic.run())
+}
 if CommandLine.arguments.contains("--startup-status") {
     print(SMAppService.mainApp.status.rawValue)
     exit(0)

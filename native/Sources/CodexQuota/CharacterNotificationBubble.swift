@@ -43,7 +43,9 @@ enum NotificationCharacterArtwork: String { case attention, recovery, bank, neut
     var onInteractionChanged: ((Bool) -> Void)?
     private var currentID = ""
     private(set) var isVisible = false
-    override init() {
+    private let resourceBundle: @MainActor () -> Bundle?
+    init(resourceBundle: @escaping @MainActor () -> Bundle? = { QuotaResourceBundle.resolve() }) {
+        self.resourceBundle = resourceBundle
         super.init(); panel.backgroundColor = .clear; panel.isOpaque = false; panel.hasShadow = true
         panel.hidesOnDeactivate = false; panel.level = .floating; panel.collectionBehavior = [.transient, .ignoresCycle]
     }
@@ -81,7 +83,7 @@ enum NotificationCharacterArtwork: String { case attention, recovery, bank, neut
         let card = BubbleSurfaceView(frame: CGRect(x: 104, y: 0, width: cardWidth + 8, height: height)); card.dark = dark; root.addSubview(card)
         let character = BubbleArtworkView(frame: CGRect(x: 0, y: height - 120, width: 104, height: 120))
         let asset = artwork?.rawValue ?? (message.kind == .bank ? "bank" : message.kind == .update ? "neutral" : "recovery")
-        if let url = Bundle.module.url(forResource: asset, withExtension: "png", subdirectory: "Resources/NotificationCharacters"),
+        if let url = resourceBundle()?.url(forResource: asset, withExtension: "png", subdirectory: "Resources/NotificationCharacters"),
            let source = NSImage(contentsOf: url) {
             // Bound the illustration's visible footprint, excluding transparent export margins.
             // Keep the shared source PNG untouched for both native platforms.
