@@ -51,17 +51,17 @@ class PagesSiteTests(unittest.TestCase):
             'schemaVersion': 1,
             'stable': {
                 'macos-arm64': {
-                    'version': '1.7.0',
+                    'version': '2.0.0',
                     'minOS': '14.0',
-                    'downloadURL': 'https://github.com/JaceHwang/QuotaBar/releases/download/v1.7.0/codex-quota-v1.7.0-macos-arm64.dmg',
-                    'releaseNotesURL': 'https://github.com/JaceHwang/QuotaBar/releases/tag/v1.7.0',
+                    'downloadURL': 'https://github.com/JaceHwang/QuotaBar/releases/download/v2.0.0/codex-quota-v2.0.0-macos-arm64.dmg',
+                    'releaseNotesURL': 'https://github.com/JaceHwang/QuotaBar/releases/tag/v2.0.0',
                     'publishedAt': '2026-11-16T13:27:25Z',
                 },
                 'windows-x64': {
-                    'version': '1.7.0',
+                    'version': '2.0.0',
                     'minOS': '10.0.22000',
-                    'downloadURL': 'https://github.com/JaceHwang/QuotaBar/releases/download/v1.7.0/QuotaBar-1.7.0-windows-x64.zip',
-                    'releaseNotesURL': 'https://github.com/JaceHwang/QuotaBar/releases/tag/v1.7.0',
+                    'downloadURL': 'https://github.com/JaceHwang/QuotaBar/releases/download/v2.0.0/QuotaBar-2.0.0-windows-x64.zip',
+                    'releaseNotesURL': 'https://github.com/JaceHwang/QuotaBar/releases/tag/v2.0.0',
                     'publishedAt': '2026-11-16T13:27:25Z',
                 },
             },
@@ -129,8 +129,8 @@ class PagesSiteTests(unittest.TestCase):
     def test_html_contains_relative_paths_and_static_fallback_release_links(self):
         html = (REPO_ROOT / 'site' / 'index.html').read_text(encoding='utf-8')
         self.assertIn('https://github.com/JaceHwang/QuotaBar/releases/latest', html)
-        self.assertIn('codex-quota-v1.7.0-macos-arm64.dmg', html)
-        self.assertIn('QuotaBar-1.7.0-windows-x64.zip', html)
+        self.assertIn('codex-quota-v2.0.0-macos-arm64.dmg', html)
+        self.assertIn('QuotaBar-2.0.0-windows-x64.zip', html)
         self.assertIn('href="./updates.json"', html)
         self.assertIn('href="./assets/css/styles.css"', html)
         self.assertIn('src="./assets/js/main.js"', html)
