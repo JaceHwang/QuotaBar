@@ -1,11 +1,11 @@
 # QuotaBar 文档索引
 
-当前产品为双平台独立额度应用，macOS 与 Windows 共用版本。v1.6.0 发布范围包含提醒分类矩阵、动态阈值、本地未读/历史、背景透明度和应用内更新可靠性修复。用户已确认相关 Windows 实机修复；具体源码、CI、设备和发布证据分别记录。文档更新日期：2026-11-02。
+当前产品为双平台独立额度应用，macOS 与 Windows 共用版本。当前源码采用共享 Rust 核心（`rust/crates/`）+ macOS Swift 6 / AppKit 与 Windows 原生 Win32 UI（零 `.NET` 运行时依赖），支持 5 页设置、5×3 提醒矩阵、动态阈值、单时间线本机消息历史（含单条删除与清理已读）、背景透明度、可选 Bark 手机推送、内测体验及校验式应用内更新。具体源码、CI、设备和发布证据分别记录。文档更新日期：2026-12-21。
 
 | 文档 | 用途 |
 | --- | --- |
-| [安装和使用](MACOS_STANDALONE.zh-CN.md) | 下载校验、用户级安装、重开、菜单栏/浮窗及回退卸载 |
-| [Windows安装与验收](WINDOWS_STANDALONE.zh-CN.md) | 独立托盘/浮窗、每用户安装、重开及Windows验收步骤 |
+| [安装和使用](MACOS_STANDALONE.zh-CN.md) | 下载校验、标准安装（`/Applications/QuotaBar.app`）、重开、菜单栏/浮窗及回退卸载 |
+| [Windows安装与验收](WINDOWS_STANDALONE.zh-CN.md) | 独立托盘/浮窗、每用户安装（`%LOCALAPPDATA%\Programs\QuotaBar`）、重开及Windows验收步骤 |
 | [架构](ARCHITECTURE.md) | 官方运行时、UI、状态、位置和账户边界 |
 | [隐私](PRIVACY.md) | 凭据、数据、偏好和诊断 |
 | [故障处理](TROUBLESHOOTING.md) | 找不到应用、显示模式、登录、更新和退出 |

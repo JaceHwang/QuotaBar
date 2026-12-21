@@ -28,7 +28,7 @@ macOS 菜单栏显示剩余额度和重置日期，也可切换为单色图标�
 
 <img src="docs/images/macos-details-zh.png" alt="macOS 额度详情卡；账户底栏已裁去" width="360" />
 
-以上两张桌面图来自历史 macOS v1.0.1。下方功能图为 2026-11-02 从当前源码取得的 AppKit／WPF 原生界面渲染，使用示例数据；图中测试版本号和消息不代表正式版本或真实账户。[截图来源与范围](docs/images/README.md)。
+以上两张桌面图来自历史 macOS v1.0.1。下方功能图为 2026-11-02 取得的 AppKit／WPF 原生界面参考渲染，使用示例数据（当前源码 Windows 端已切换至共享 Rust 核心 + 原生 Win32 UI，零 .NET 运行时依赖）；图中测试版本号和消息不代表正式版本或真实账户。[截图来源与范围](docs/images/README.md)。
 
 ### 提醒内容与接收渠道，自由组合
 
@@ -95,7 +95,7 @@ python3 install-macos-standalone.py install --candidate '/Volumes/QuotaBar/Quota
 
 ## 开发
 
-macOS 需要 Xcode 和固定的官方 `codex-cli 0.144.1` 二进制：
+macOS 需要 Xcode、固定版本 Rust（`rust/rust-toolchain.toml`，Rust `1.100.1`）和固定的官方 `codex-cli 0.144.1` 二进制（本地构建与 `./governance check all` 均会编译 Rust 工作区）：
 
 ```bash
 ./governance doctor
@@ -110,6 +110,6 @@ Windows 需要 Rust（`rust/rust-toolchain.toml`）和 Python：
 python scripts/build-windows-standalone.py
 ```
 
-原生源码和测试分别位于 `rust/`、`native/`，工具位于 `scripts/`。产品版本由 Release Please 管理，已发布资产不可覆盖。开发前读取路线图并恢复项目看板；不要提交凭据、运行时二进制或私人设备截图。
+原生源码和测试分别位于 `rust/`、`native/`，工具位于 `scripts/`。产品版本由 Release Please 管理，已发布资产不可覆盖。开发前读取路线图（`docs/PROJECT_PROGRESS-standalone-app.md`）；不要提交凭据、运行时二进制或私人设备截图。
 
 [架构](docs/ARCHITECTURE.md) · [文档索引](docs/README.md) · [故障排查](docs/TROUBLESHOOTING.md) · [仓库治理](docs/GOVERNANCE.md)

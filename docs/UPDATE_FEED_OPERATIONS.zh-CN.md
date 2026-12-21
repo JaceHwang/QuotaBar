@@ -37,8 +37,8 @@ Beta 的 Release Please 配置从 `beta.1` 开始，之后按预发布序号递�
 - python3 scripts/test-pages-site.py
 - python3 scripts/generate-update-feed.py --output .dist/update-site/updates.json（需要已配置的 gh 读取公开发布）
 - python3 scripts/build-pages-site.py --output .dist/update-site --require-feed
-- ./governance check all（完整 Swift/Core/安装事务及 Windows 编译）
-- Windows 原生：dotnet run --project windows/QuotaBar.Windows.Tests --configuration Release
+- ./governance check all（完整 Rust/Swift/安装事务与治理校验）
+- ./.governance/project/check-rust（跨平台 Rust 工作区格式、Clippy 与单元测试，含 Windows `quotabar-win` / `quotabar-updater`）
 
 通知权限的真实 OS 对话框、勿扰抑制、退出/重新启动点击行为和签名身份升级必须用实际安装件检查，mock网络与截图不能代替。
 

@@ -9,6 +9,8 @@ on:
       - 'docs/images/**'
       - 'scripts/build-pages-site.py'
       - 'scripts/test-pages-site.py'
+      - 'scripts/generate-update-feed.py'
+      - 'scripts/test-update-feed.py'
       - '.github/workflows/update-feed.yml'
   workflow_run:
     workflows: [Publish release platform]

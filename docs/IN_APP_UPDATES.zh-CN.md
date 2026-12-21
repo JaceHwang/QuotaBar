@@ -8,7 +8,7 @@
 
 下载与校验期间可取消，额度查询继续。界面显示下载量、校验和准备状态；助手确认就绪并由当前有效操作写入交接许可后，应用正常退出，替换安装并重启。系统签名/钥匙串授权提示仍由操作系统处理。启动回执先于钥匙串读取，不会因等待授权而回退。基本启动检查为15秒内回执和之后2秒进程存活，不代表真实账户、网络或未来所有功能已验收。
 
-仅支持标准每用户目录：macOS `~/Applications/QuotaBar.app`，Windows `%LOCALAPPDATA%/Programs/QuotaBar`。从DMG、下载目录或自定义目录运行时，先手动安装到标准位置；不会替换任意路径或请求管理员权限。
+仅支持标准安装目录：macOS `/Applications/QuotaBar.app`，Windows `%LOCALAPPDATA%\Programs\QuotaBar`。从DMG、下载目录或自定义目录运行时，先手动安装到标准位置；不会替换任意路径或请求管理员权限。
 
 网络、API限流、缺失资产、摘要或来源不符、磁盘不足、助手未就绪：保留当前运行版本，显示重试与发布页手动安装入口。助手就绪前取消只清理本次暂存目录。替换/启动失败恢复旧目录与注册信息并重新启动旧版；旧备份保留。进程在关键位置崩溃时保留事务日志。macOS再次从标准位置启动时会交给日志绑定的旧助手恢复；若应用目录缺失，可运行该任务目录中的 `QuotaBarUpdater --recover <任务目录> 0`。Windows可使用保留的当前setup执行 `recover` 或重新安装。不要手工删除唯一旧备份。
 
@@ -24,8 +24,8 @@ macOS新包包含原生 `Contents/Helpers/QuotaBarUpdater`，证明包含 `updat
 
 ## 开发验证
 
-- `swift test --package-path native`：共享发布契约、下载/取消、实际只读DMG准备、事务回退、状态与三语言UI。
-- `dotnet run --project windows/QuotaBar.Core.Tests`：同批契约、HTTP边界、恶意ZIP、伪造暂存清单、事务与取消状态。
+- `./.governance/project/check-rust`：运行 Rust 工作区格式、Clippy 与全部单元测试（涵盖共享发布契约、HTTP 边界、恶意 ZIP、伪造暂存清单、原生 PE 与 `QuotaBar.dll` 双身份校验、事务与取消状态）。
+- `./governance check all`：macOS 完整跨层检查（包含 `check-fast`、`check-rust`、`swift test --package-path native` 全量单测、安装事务与签名校验）。
 - `python3 scripts/test-macos-in-app-update.py`：使用相同助手源码构建的专用测试进程，通过仅测试编译标记隔离全局安装目标、HOME与签名夹具；不读取真实钥匙串。
 - Windows原生CI构建候选后运行 `python scripts/test-windows-in-app-update.py <QuotaBar目录>`，要求干净测试账户，拒绝覆盖已有安装或真实凭据。验证真实父进程退出、就绪、安装、基本启动、失败回退、过期/损坏/重放及数据标记保留。
 - 两端原生证据分别记录，交叉构建不代替Windows实机。候选不能代替自然真实更新或用户设备验收。公开发布仍须明确授权与Release Please准确tag流程。

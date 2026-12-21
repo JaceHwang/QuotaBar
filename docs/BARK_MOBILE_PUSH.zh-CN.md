@@ -1,6 +1,6 @@
-# Bark 手机推送（开发候选）
+# Bark 手机推送
 
-Bark 手机推送尚未包含在公开 v1.2.0。此文对应开发分支，验证状态见[验收记录](validation/2026-10-23-bark-mobile-push.md)。
+Bark 手机推送为可选功能（默认关闭），已随正式版本发布；相关历史验收边界见[验收记录](validation/2026-10-23-bark-mobile-push.md)。
 
 ## 配置
 

@@ -5,6 +5,4 @@
 native/.build/
 rust/target/
 *.xcresult
-**/bin/
-**/obj/
 .repo_memory/

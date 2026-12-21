@@ -116,7 +116,7 @@ class DevelopmentSyncTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.calls(), [])
 
-    def run_device_adapter(self, operating_system, status="0", rust_status="0"):
+    def run_device_adapter(self, operating_system, rust_status="0"):
         project = self.root / ".governance/project"
         project.mkdir()
         shutil.copy2(ROOT / ".governance/project/check-local", project / "check-local")
@@ -129,13 +129,10 @@ class DevelopmentSyncTests(unittest.TestCase):
         # Functions override uname.exe reliably under Git Bash as well as Unix.
         # A PATH fixture named "uname" can lose to a native Windows executable.
         mock = self.root / "mock-shell.sh"
-        mock.write_text(
-            f'uname() {{ printf "%s\\n" "{operating_system}"; }}\n'
-            'dotnet() { echo "$*" >> "$SYNC_TRACE"; return "$SYNC_DOTNET_STATUS"; }\n'
-        )
+        mock.write_text(f'uname() {{ printf "%s\\n" "{operating_system}"; }}\n')
         env = os.environ.copy()
         env.update(BASH_ENV=str(mock).replace("\\", "/"),
-                   SYNC_TRACE=str(self.trace), SYNC_DOTNET_STATUS=status,
+                   SYNC_TRACE=str(self.trace),
                    SYNC_RUST_STATUS=rust_status)
         return subprocess.run([BASH, str(project / "check-local")], cwd=self.root,
                               env=env, text=True, capture_output=True)

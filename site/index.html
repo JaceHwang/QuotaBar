@@ -225,7 +225,7 @@
             </div>
             <h3 data-i18n="featPlatformTitle">macOS &amp; Windows 双端原生</h3>
             <p data-i18n="featPlatformDesc">
-              macOS 采用 Swift 6 / AppKit，支持菜单栏双行额度或透明单色图标；Windows 采用 .NET 10 / WPF 与彩色托盘提示。两端均提供可自由拖动并记住位置的悬浮按钮。
+              macOS 采用 Swift 6 / AppKit，支持菜单栏双行额度或透明单色图标；Windows 采用共享 Rust 核心 + 原生 Win32 UI（零 .NET 运行时依赖）与彩色托盘提示。两端均提供可自由拖动并记住位置的悬浮按钮。
             </p>
           </article>
 
@@ -305,7 +305,7 @@
           <p class="section-kicker" data-i18n="previewKicker">原生界面预览</p>
           <h2 class="section-title" data-i18n="previewTitle">每一个细节都来自真实的原生界面</h2>
           <p class="section-desc" data-i18n="previewDesc">
-            切换下方视图查看 macOS AppKit 与 Windows WPF 的真实控件渲染，支持点击放大查看细节。
+            切换下方视图查看 macOS AppKit 与 Windows 原生界面的真实控件渲染（当前源码采用共享 Rust 核心 + 原生 Win32 UI），支持点击放大查看细节。
           </p>
         </div>
 
@@ -494,7 +494,7 @@
         </div>
 
         <p class="gallery-footnote" data-i18n="galleryFootnote">
-          说明：提醒矩阵、消息历史、显示设置与更新截图取自源码原生 AppKit / WPF 渲染并使用示例测试数据（如 1.0.0 / 999.0.0 为测试夹具），不代表真实账户信息。
+          说明：提醒矩阵、消息历史、显示设置与更新截图取自原生界面渲染并使用示例测试数据（如 1.0.0 / 999.0.0 为测试夹具；当前源码 Windows 端已切换至共享 Rust 核心 + 原生 Win32 UI），不代表真实账户信息。
         </p>
       </div>
     </section>
@@ -617,7 +617,7 @@
               <span id="windows-minos" data-i18n="windowsMinOs">Windows 11 x64</span>
             </p>
             <p class="download-card-note" data-i18n="windowsCardNote">
-              自包含 .NET 10 与官方 Codex 0.144.1 运行时（未代码签名），每用户安装到 %LOCALAPPDATA%\Programs\QuotaBar，无需管理员权限。
+              共享 Rust 核心 + 原生 Win32 UI（零 .NET 运行时依赖），内嵌官方 Codex 0.144.1 运行时（未代码签名），每用户安装到 %LOCALAPPDATA%\Programs\QuotaBar，无需管理员权限。
             </p>
 
             <div class="download-card-actions">
