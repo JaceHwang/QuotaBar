@@ -20,7 +20,7 @@ use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
 use std::sync::mpsc;
 
-use quotabar_model::{CodexDisplayLanguage, QuotaLocalization, TimeZoneOffset, UtcTimestamp};
+use quotabar_model::{CodexDisplayLanguage, Point, QuotaLocalization, TimeZoneOffset, UtcTimestamp};
 use quotabar_policy::{MessageCenterRecord, NotificationCategory, NotificationChannel};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -33,19 +33,19 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetClientRect,
-    GetWindowLongPtrW, IDC_ARROW, IDC_HAND, LoadCursorW, RegisterClassExW, SW_HIDE, SW_SHOW,
-    SetCursor, SetForegroundWindow, SetWindowLongPtrW, SetWindowTextW, ShowWindow, WM_CLOSE,
-    WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT,
-    WM_SETCURSOR, WM_SIZE, WNDCLASSEXW, WS_OVERLAPPEDWINDOW,
+    GetWindowLongPtrW, IDC_ARROW, IDC_HAND, LoadCursorW, MoveWindow, RegisterClassExW, SW_HIDE,
+    SW_SHOW, SetCursor, SetForegroundWindow, SetWindowLongPtrW, SetWindowTextW, ShowWindow,
+    WM_CLOSE, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_PAINT, WM_SETCURSOR, WM_SIZE, WNDCLASSEXW, WS_OVERLAPPEDWINDOW,
 };
 
 use crate::assets;
 use crate::theme::{TactileButtonState, TactileButtonVariant, UiTheme};
-use crate::view_model::{AppCommand, RgbColor};
+use crate::view_model::{AppCommand, RgbColor, scaled_top_level_bounds};
 use crate::win32::dib::LayeredSurface;
 use crate::win32::platform::{
     apply_dark_titlebar, create_ui_font_for_lang, current_hinstance, dpi_scale_for_window,
-    load_app_icon, to_wide,
+    load_app_icon, to_wide, work_area_for_point,
 };
 use crate::win32::widgets::{
     UiRect, draw_card, draw_message_category_icon, draw_slim_scrollbar, draw_tactile_button,
@@ -215,6 +215,14 @@ impl MessageCenterWindow {
                 null_mut(),
             )
         };
+
+        if !hwnd.is_null() {
+            let scale = dpi_scale_for_window(hwnd);
+            let (x, y, w, h) =
+                scaled_top_level_bounds(work_area_for_point(Point::ZERO), 900.0, 600.0, scale);
+            // SAFETY: Sizing the newly created Message Center window for monitor DPI.
+            let _ = unsafe { MoveWindow(hwnd, x, y, w, h, 0) };
+        }
 
         let state = Box::new(MessagesWindowState {
             tx,

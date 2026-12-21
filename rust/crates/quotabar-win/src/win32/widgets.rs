@@ -18,7 +18,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 
 use crate::theme::{TactileButtonState, TactileButtonVariant, TactilePalette, UiTheme};
-use crate::view_model::RgbColor;
+use crate::view_model::{RgbColor, clamped_span};
 use crate::win32::dib::LayeredSurface;
 use crate::win32::platform::create_ui_font;
 
@@ -1456,8 +1456,11 @@ pub fn draw_slim_scrollbar(
     }
     let thumb_w = (6.0 * scale).round().max(4.0) as i32;
     let min_thumb = (28.0 * scale).round() as i32;
-    let thumb_h = ((f64::from(track_h) * f64::from(track_h) / f64::from(content_h)).round() as i32)
-        .clamp(min_thumb, track_h);
+    let thumb_h = clamped_span(
+        (f64::from(track_h) * f64::from(track_h) / f64::from(content_h)).round() as i32,
+        min_thumb,
+        track_h,
+    );
     let max_scroll = (content_h - track_h).max(1);
     let travel = (track_h - thumb_h).max(1);
     let thumb_y = track_y

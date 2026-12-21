@@ -37,7 +37,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use crate::assets;
 use crate::theme::{TactileButtonState, TactileButtonVariant};
-use crate::view_model::{AppCommand, BubbleArtwork, BubbleRenderState, RgbColor};
+use crate::view_model::{AppCommand, BubbleArtwork, BubbleRenderState, RgbColor, clamped_span};
 use crate::win32::dib::LayeredSurface;
 use crate::win32::platform::{
     contains_cjk, create_ui_font_for_lang, current_hinstance, dpi_scale_for_window, to_wide,
@@ -386,8 +386,11 @@ fn paint_bubble_surface(
 
     let inner_x = card_x + s(20.0);
     let inner_w = (card_w - s(40.0)).max(120);
-    let pill_w = (surface.measure_text_width(&bubble.category_tag, font_tag) + s(24.0))
-        .clamp(s(66.0), inner_w);
+    let pill_w = clamped_span(
+        surface.measure_text_width(&bubble.category_tag, font_tag) + s(24.0),
+        s(66.0),
+        inner_w,
+    );
     let pill_h = s(22.0);
     let pill_y = card_y + s(14.0);
     surface.fill_round_rect(inner_x, pill_y, pill_w, pill_h, pill_h / 2, pill_bg, 255);
