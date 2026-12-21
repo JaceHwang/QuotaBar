@@ -336,6 +336,35 @@ fn dirty_diffing_emits_zero_redundant_repaints_when_idle() {
 }
 
 #[test]
+fn active_bubble_stays_visible_without_acknowledgment() {
+    use quotabar_win::notifications::NotificationEffect;
+
+    let tmp = TempDir::new("qb-win-persistent-bubble");
+    let now = UtcTimestamp::from_millis(1_760_000_000_000);
+    let mut coord = make_coordinator(
+        &tmp,
+        Arc::new(InMemoryBarkSecretStore::new()),
+        Arc::new(MockBarkTransport::accepting()),
+        now,
+    );
+    let hub = &mut coord.notifications;
+    hub.update_environment(true, now);
+    let (shown, _) = hub.preview_bubble("Preview".to_owned(), "Body".to_owned(), now);
+    assert!(shown);
+    let id = hub.active_bubble_id().map(str::to_owned);
+    assert_ne!(id, None);
+    hub.set_interacting(true, now.add_secs(1));
+    hub.set_interacting(false, now.add_secs(2));
+    let effects = hub.tick(now.add_secs(11));
+    assert_eq!(hub.active_bubble_id(), id.as_deref());
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, NotificationEffect::HideBubble))
+    );
+}
+
+#[test]
 fn celebration_expires_after_two_seconds() {
     let tmp = TempDir::new("qb-win-celebration");
     let now = UtcTimestamp::from_millis(1_760_000_000_000);
