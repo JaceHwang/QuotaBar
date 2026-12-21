@@ -23,7 +23,7 @@ use std::thread;
 
 use quotabar_model::{Point, Rect};
 use quotabar_runtime::{AppServerClient, AppServerConfig, RuntimeEvent};
-use quotabar_updater::version::UtcTimestamp as UpdaterTimestamp;
+use quotabar_updater::version::now_utc as updater_now_utc;
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, WAIT_OBJECT_0,
     WPARAM,
@@ -454,7 +454,7 @@ pub fn run_windows_app() -> i32 {
             req,
             &current_exe,
             &paths.update_locations(),
-            UpdaterTimestamp::now(),
+            updater_now_utc(),
         )
         .is_err()
         {
