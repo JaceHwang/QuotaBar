@@ -8,7 +8,7 @@ Describe the independent application's behavior and reason for the change.
 - [ ] GitHub macOS and Windows verification passed for this PR
 - [ ] macOS physical-device evidence recorded for the source commit
 - [ ] Windows physical-device evidence recorded for the source commit
-- [ ] Roadmap and project board updated
+- [ ] Roadmap (`docs/PROJECT_PROGRESS-standalone-app.md`) updated when applicable
 - [ ] No credentials, account data or private screenshots
 - [ ] Product versions managed only by Release Please
 

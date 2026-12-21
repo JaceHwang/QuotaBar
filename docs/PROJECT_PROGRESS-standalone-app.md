@@ -1,5 +1,15 @@
 # 独立额度应用开发进度
 
+### 2026-12-21 Stage 4（P3）— 官网、文档、社区模板与工程配置全面同步
+
+基线为 Stage 3 PR #113 合入提交 `e2b8d824c5b4ca343f408e0eef7617ca7cf7859f`（脉络衔接：Phase 4 PR #100 完成 Windows 原生 Rust/Win32 重写与 `.NET` 下线；PR #103 `e0e1831` 对齐 Win32 视觉与 WPF/macOS 设计；PR #106 `7212839` 精修悬浮条关闭按钮与详情手型光标；PR #109 `fc8f55a` 将 `v2.0.0-beta.3` Rust 重构基线提升为 `main` 稳定发布准备；Stage 1 PR #110、Stage 2 PR #111、Stage 3 PR #113 依次完成 `v1.7.0` 跨代升级桩、运行时自愈与双端界面修复、包体瘦身与消息中心对齐）。开发分支为 `codex/docs/v2-rust-architecture-sync`，不修改 `version.txt` 或产品版本号，保留 `v1.7.0` 公开回退下载链接直至 `v2.0.0` 正式发版。
+
+- **4A — GitHub Pages 官网同步**：更新 `site/index.html` 与 `site/assets/js/main.js`（`zh-CN` / `en` 双语 `featPlatformDesc`、`previewDesc`、`galleryFootnote`、`windowsCardNote`）至共享 Rust 核心 + 原生 Win32 UI（零 `.NET` 运行时依赖），保留 `v1.7.0` 静态回退链接与 `FALLBACK_VERSION = '1.7.0'`。
+- **4B — 安装文档与中英文 README 同步**：更新 `docs/WINDOWS_STANDALONE.zh-CN.md`（原生 `QuotaBar.exe` + `setup/QuotaBar.Setup.exe` + `QuotaBar.dll` 1.x 升级兼容桩 + `runtime/codex.exe`，移除 `.NET` 构建命令并补充 v1.7.0 → v2.0.0 演进说明）、`docs/MACOS_STANDALONE.zh-CN.md`（补充 `rust/rust-toolchain.toml` Rust `1.100.1` 构建依赖、5 页设置与消息中心单条删除/清理已读）及 `README.md` / `README.zh-CN.md`。
+- **4C — 架构、治理、排障、隐私与路线图全面刷新**：同步 `AGENTS.md`、`docs/DEVELOPMENT_SYNC.zh-CN.md`、`docs/ARCHITECTURE.md`、`docs/IN_APP_UPDATES.zh-CN.md`、`docs/TROUBLESHOOTING.md`、`docs/GOVERNANCE.md`、`docs/UPDATE_FEED_OPERATIONS.zh-CN.md`、`docs/NOTIFICATION_SETTINGS.zh-CN.md`、`docs/BARK_MOBILE_PUSH.zh-CN.md`、`docs/PRIVACY.md`、`docs/README.md`、`docs/UPDATE_NOTIFICATIONS.zh-CN.md`（补充历史归档说明），并刷新本路线图下方常驻基线摘要。
+- **4D — 社区文件、GitHub 模板与工程细节收口**：更新 `CONTRIBUTING.md`、`SUPPORT.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`、`.github/ISSUE_TEMPLATE/{config,bug_report}.yml`、`.github/pull_request_template.md`、`.github/workflows/update-feed.yml`、`rust/crates/quotabar-win/assets/IconSource/README.md` 与 `.gitignore`（移除误伤 Rust `src/bin/` 的 `**/bin/` 与 `**/obj/`）；删除零引用过期文件 `releases/platform-release-catalog.json` 与 `scripts/test-development-sync.py` 未使用的 `dotnet()` mock；新增 `.governance/project/format-staged` 并在 `.governance/policy.sh` 绑定 `FORMAT_STAGED_ADAPTER` 检查暂存 `rust/**/*.rs` 格式。
+- **验证**：本机 macOS 完成 `./governance doctor`、`./governance check staged`、`./governance check all`、`python3 scripts/test-pages-site.py`、`python3 scripts/test-update-feed.py`；GitHub 双端 CI（8/8）随 PR 验证；物理 Windows 11 与 macOS 公开发布验收尚未执行。
+
 ### 2026-12-21 Stage 3（P2）— 安装包体积瘦身、遗留代码去重与消息中心双端对齐
 
 基线为 PR #111 合入提交 `93401d9`。开发分支为 `codex/refactor/slim-and-cleanup`，本阶段范围为 macOS 与 Windows 安装包瘦身、遗留重复/死代码清理、FFI 热路径优化及 macOS 消息中心能力对齐。
@@ -363,26 +373,26 @@ MessageCenterStore 的消息持久化，不改产品版本、不发布安装包�
 当前提交不含 `.project-board/board.md`，且本会话未提供进度看板技能工具；
 已读取现有详细路线图并在此记录证据与限制，没有手工生成看板文件。
 
-最近更新：2026-10-24（Asia/Shanghai）
-当前阶段：v1.4.0已正式公开发布，包含双端应用内下载、校验、安装重启助手。准确tag3c1bdf5；双端正式构建/发布、全部10项公开下载、来源/签名/完整清单和更新源验证通过。
-当前授权：用户明确要求发布v1.4.0，授权合并功能与Release Please版本PR、双端准确tag打包、公开发布及更新源验证；不得覆盖v1.3.0既有资产。
-下一步：用户可手动安装首个带助手的v1.4.0，再验证后续应用内更新；跟进辅助Windows CI的退出/就绪超时观察，不把未定位原因写成已修复。本轮未替换本机安装。
+最近更新：2026-12-21（Asia/Shanghai）
+当前阶段：v1.7.0 为当前最新公开正式版；`main` 源码已完成方案 A 共享 Rust 核心重构（Phase 0–4、PR #103/#106/#109）及 Stage 1–4 收口，准备 v2.0.0 双端实机验收与正式发布。
+当前授权：授权双端维护、候选打包/安装测试与文档工程同步；公开发布仍须明确授权并通过 Release Please 精确 tag 流程执行，不得覆盖既有已发布资产。
+下一步：待 Stage 4 PR 独立审阅与 8/8 CI 绿灯合入后，执行物理 macOS 与 Windows 11（含 `v1.7.0` → `v2.0.0` 在线升级）实机验收。
 
 ## 每次开发的恢复与记录
 
-1. 开始开发、继续、修复、验证、发布或交接前，读取本文件和 `AGENTS.md`，用 tracking-project-progress 工具恢复 `.project-board/`。
+1. 开始开发、继续、修复、验证、发布或交接前，读取本文件和 `AGENTS.md`（本文件为主路线图与恢复快照；如存在 `.project-board/` 与配套工具再通过工具同步）。
 2. 对照当前代码、Git 状态和验证证据选择实际可执行任务；历史完成状态不代表当前版本完成。
-3. 里程碑、中断和结束前更新状态、决策、文件、验证、阻塞与下一动作；看板只通过工具维护和校验。
+3. 里程碑、中断和结束前更新状态、决策、文件、验证、阻塞与下一动作。
 4. 区分计划、实现、本地验证、CI、实机和发布。未执行的检查不能标为通过。
 5. 当前用户授权优先。版本仅由 Release Please 管理；禁止覆盖已发布资产。
 
 ## 目标与当前边界
 
-独立应用通过内嵌官方运行时查询额度，使用隔离账户和官方登录，不依赖 Codex 桌面 UI、插件 hook、宿主窗口扫描或辅助功能定位。
+独立应用通过内嵌官方运行时查询额度，使用隔离账户和官方登录，不依赖 Codex 桌面 UI、插件 hook、宿主窗口扫描或辅助功能定位。双端共享 Rust 核心（`rust/crates/`，固定工具链 `rust/rust-toolchain.toml` / Rust `1.100.1`，零 `tokio`）。
 
-当前 macOS：Swift 6、AppKit、NSStatusItem、官方 Codex 0.144.1 app-server、Service Management 登录启动。声明 macOS 14+ Apple Silicon，实测 macOS 27.0。公开包为本地签名，未完成 Developer ID 公证。
+当前 macOS：Swift 6 / AppKit（`native/Sources/{CQuotaBarFFI,QuotaUpdaterCore,QuotaCore,QuotaBarUpdater,CodexQuota}`）静态链接 `libquotabar_ffi.a`，标准安装路径 `/Applications/QuotaBar.app`，内置官方 Codex `0.144.1` app-server 与 Service Management 登录启动。声明 macOS 14+ Apple Silicon，实测 macOS 27.0。公开包为本地签名，未完成 Developer ID 公证。
 
-Windows 独立版：当前采用.NET 10 LTS、WPF与WinForms NotifyIcon，官方codex.exe 0.144.1和独立账号目录。原生CI通过，用户报告Windows 11验收通过；具体设备版本、DPI和逐项日志未提供，不推断覆盖全部边缘场景。仅复用历史插件视觉实现，不恢复UIA、宿主绑定或插件采集。契约样例位于 `contracts/`。
+当前 Windows 独立版：纯 Rust + `windows-sys` 原生 Win32 UI（`rust/crates/quotabar-win`，零 `.NET` 运行时依赖）、原生安装更新助手 `setup/QuotaBar.Setup.exe`（`quotabar-updater`）、`QuotaBar.dll` 1.x 纯元数据升级兼容桩、官方 `runtime/codex.exe`（`0.144.1`）与独立账号目录 `%LOCALAPPDATA%\QuotaBar`，每用户安装至 `%LOCALAPPDATA%\Programs\QuotaBar`。契约样例位于 `contracts/`。
 
 ## 全周期路线
 
@@ -400,11 +410,11 @@ Windows 独立版：当前采用.NET 10 LTS、WPF与WinForms NotifyIcon，官方
 
 ## 当前代码与交互契约
 
-- `native/Sources/CodexQuota`：菜单栏、详情卡、设置与应用生命周期。
-- `native/Sources/QuotaCore`：账户/额度/Token 数据、官方 app-server、刷新状态与格式化。
-- `native/Tests`：保留独立版仍使用的协议、账户、状态、格式、布局和详情卡测试。
-- `scripts/`：构建、事务安装、打包、来源验证和仓库校验。
-- `contracts/`：脱敏协议样例；无旧插件源代码或旧安装器。
+- `rust/crates/{quotabar-model,quotabar-policy,quotabar-store,quotabar-runtime,quotabar-updater,quotabar-ffi,quotabar-win}`：跨平台共享核心、运行时/HTTP、更新校验与 Windows 原生 Win32 客户端。
+- `native/Sources/{CQuotaBarFFI,QuotaUpdaterCore,QuotaCore,QuotaBarUpdater,CodexQuota}`：macOS FFI 桥接、精简纯 Swift 更新助手与 AppKit 桌面前端。
+- `native/Tests`：macOS 协议、FFI、更新、账户、状态、格式、布局与界面测试。
+- `scripts/`：构建、事务安装、打包、来源验证、Pages 站点组装与仓库校验。
+- `contracts/`：脱敏协议与策略契约样例；无旧插件源代码或旧 `.NET` 工程。
 - 额度是账户周期额度，不是 API 现金余额。字段缺失不能转成零；Bank 只读。
 - 后台约 60 秒刷新，失败退避最长 300 秒；打开详情、唤醒、网络恢复可触发查询。
 - 菜单栏保留双周期剩余额度与重置日期，两行完整且垂直居中已由用户实机确认。

@@ -35,11 +35,11 @@ both files, and restore the valid backup to `message-center.json`, then restart.
 Do not delete message history or account data to clear the error. A backup may
 represent the state before the latest attempted read or message append.
 
-Updated: 2026-10-12.
+Updated: 2026-12-21.
 
 | Symptom | Check or action |
 | --- | --- |
-| Missing in Finder Applications | Installer uses `~/Applications`, while the sidebar usually opens `/Applications`. Command + Shift + G → `~/Applications` → QuotaBar.app. |
+| Missing in Finder Applications | Standard installation path is `/Applications/QuotaBar.app`. Press Command + Shift + G → `/Applications` → QuotaBar.app (older installs in `~/Applications` are migrated automatically by `install-macos-standalone.py`). |
 | Reopen after Quit | Double-click QuotaBar.app; opening an already running app shows settings. Closing settings keeps the app running. |
 | Menu bar shows only an icon | Enable Settings → “Show quota information in menu bar” to restore two quota/date lines. Icon mode is a transparent system-tinted symbol. |
 | Floating button absent | Right-click the menu bar item → enable “Show floating button”. This option is no longer in settings. |
@@ -56,17 +56,17 @@ Updated: 2026-10-12.
 
 Include app version, macOS version/architecture and reproduction. Omit credentials, personal account details and unrelated screenshots. See [installation](MACOS_STANDALONE.zh-CN.md) and [validation](validation/macos-standalone.md).
 
-## Quota moods and reminders
+## Settings, reminders, and message center
 
-All four controls default on under Quota moods and reminders; saved off choices remain off. macOS requests notification permission if undecided and either reminder is enabled; denied permission must be changed in system settings. A mood is based on unrounded usage; displayed 0% can mean a fraction remains. Gray/question-mark means data is unavailable or stale, not depleted. Recovery takes a second fresh read (15–120 seconds) to confirm; a countdown reaching zero alone never notifies. A still-depleted second window remains a limit.
+Settings uses five sidebar pages: **Account**, **Display**, **Reminders**, **Mobile push**, and **About app**. The **Reminders** page provides a 5×3 matrix combining five event categories (exhausted, recovered, editable low-quota percentages, editable Bank expiry hours, and software updates) with three independent channels (bubbles, system notifications, and optional Bark mobile push); saved off choices remain off. macOS requests notification permission if undecided and system notifications are enabled; denied permission must be changed in system settings. A mood is based on unrounded usage; displayed 0% can mean a fraction remains. Gray/question-mark means data is unavailable or stale, not depleted. Recovery takes a second fresh read (15–120 seconds) to confirm; a countdown reaching zero alone never notifies. A still-depleted second window remains a limit.
 
 Enable system notifications for QuotaBar and check OS Focus/Do Not Disturb if a test message is not visible. Preview celebration works only while the floating indicator is already visible. Bank reminders require known available credits with a future expiry, and notify at the configured hour thresholds. Missing/cached Bank details never trigger alerts. A write failure suppresses alerts until local state can be saved; do not delete the isolated account folder to reset a notification.
 
 ## 角色气泡与本地消息提醒
 
-- 在“提醒”页分别开启气泡、系统或手机总开关，并在对应矩阵列选择类别。关闭的渠道列不可编辑；升级保留原选择、跳过版本和稍后提醒记录。
+- 在“提醒”页分别开启气泡、系统或手机总开关，并在对应 5×3 矩阵列选择类别。关闭的渠道列不可编辑；升级保留原选择、跳过版本和稍后提醒记录。
 - 气泡不要求系统通知权限。系统／两者模式被系统拒绝时，检查系统通知设置；两者模式的气泡仍可工作。
-- 浮窗隐藏、锁屏、休眠、拖动、右键菜单或额度详情展开时不主动冒泡；从菜单／托盘或设置打开“消息提醒”，在未读与历史页查看本地保存的真实消息。气泡展示队列与持久消息档案独立，档案跨重启保留且默认不自动删除。所有气泡在额度不变时持续显示，新的完整查询确认原始使用率变化后收起；活跃气泡不按24小时清理，仍可主动关闭。历史Bank快照不代表权益仍可用。
+- 浮窗隐藏、锁屏、休眠、拖动、右键菜单或额度详情展开时不主动冒泡；从菜单／托盘或设置打开“消息提醒”，在单时间线统一列表中查看本地保存的未读与已读历史消息。点击单条自动标为已读，“全部已读”不删除历史；如需手动整理，可使用详情页的“删除”进行单条删除，或使用顶栏的“清理已读”批量清除已读记录。气泡展示队列与持久消息档案独立，档案跨重启保留且默认不自动删除。所有气泡在额度不变时持续显示，新的完整查询确认原始使用率变化后收起；活跃气泡不按24小时清理，仍可主动关闭。历史Bank快照不代表权益仍可用。
 - 可“暂停气泡1小时”，重启保留暂停截止时间；系统免打扰不自动控制应用内气泡。
 - “预览气泡”是主动示例展示，可在暂停或关闭自动提醒时测试；请先显示浮窗并收起详情。它不会重置真实去重记录。
 - “知道了”只处理本条消息，不等于关闭浮窗、跳过版本或兑换Bank。“查看Bank”只打开详情；“查看更新”打开关于应用；明确点击“立即更新”才下载和安装。
@@ -83,4 +83,4 @@ Enable system notifications for QuotaBar and check OS Focus/Do Not Disturb if a 
 
 ## 应用内更新失败
 
-先确认已手动安装首个包含更新助手的版本，并从标准每用户目录运行。API限流、缺失摘要、来源不符、断网或磁盘不足时当前版本继续运行，可重试或点“查看更新内容”进入正式发布页手动安装。助手就绪后无法取消；启动失败会恢复旧版。系统授权提示照常处理，不需关闭安全机制。保留更新目录与安装备份供排查，勿上传凭据/Key。参见[应用内更新](IN_APP_UPDATES.zh-CN.md)。
+先确认已手动安装首个包含更新助手的版本，并从标准安装目录运行（macOS `/Applications/QuotaBar.app`，Windows `%LOCALAPPDATA%\Programs\QuotaBar`）。API限流、缺失摘要、来源不符、断网或磁盘不足时当前版本继续运行，可重试或点“查看更新内容”进入正式发布页手动安装。助手就绪后无法取消；启动失败会恢复旧版。系统授权提示照常处理，不需关闭安全机制。保留更新目录与安装备份供排查，勿上传凭据/Key。参见[应用内更新](IN_APP_UPDATES.zh-CN.md)。

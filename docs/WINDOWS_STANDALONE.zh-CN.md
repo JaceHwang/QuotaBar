@@ -1,6 +1,6 @@
 # QuotaBar Windows 独立版
 
-Windows与macOS共用统一版本，准确版本以对应发布页和包内来源记录为准。用户已反馈四功能、侧栏设置及本次设置优化的实机测试通过；具体设备与未逐项执行的验收矩阵以进度记录为准。目标Windows 11 x64；自包含.NET和官方Codex 0.144.1，不需要预装CLI。正式包从[发布页](https://github.com/JaceHwang/QuotaBar/releases)获取，候选包来自Actions；请使用对应SHA256SUMS核对。Windows安装包未代码签名。状态与证据详见[开发进度](PROJECT_PROGRESS-standalone-app.md)。
+Windows与macOS共用统一版本，准确版本以对应发布页和包内来源记录为准。用户已反馈四功能、侧栏设置及本次设置优化的实机测试通过；具体设备与未逐项执行的验收矩阵以进度记录为准。目标Windows 11 x64；当前源码采用共享 Rust 核心与纯原生 Win32 UI（零 .NET 运行时依赖），包内包含原生 `QuotaBar.exe`、安装与更新助手 `setup/QuotaBar.Setup.exe`、`QuotaBar.dll`（1.x 在线升级纯元数据兼容桩）及官方 `runtime/codex.exe`（`0.144.1`），不需要预装 CLI。正式包从[发布页](https://github.com/JaceHwang/QuotaBar/releases)获取，候选包来自Actions；请使用对应SHA256SUMS核对。Windows安装包未代码签名。状态与证据详见[开发进度](PROJECT_PROGRESS-standalone-app.md)。
 
 ## 安装、重开和恢复
 
@@ -24,7 +24,7 @@ Windows与macOS共用统一版本，准确版本以对应发布页和包内来�
 
 ## 本地开发与验证
 
-使用.NET 10 SDK。核心行为测试可在macOS/Linux运行：`dotnet run --project windows/QuotaBar.Core.Tests`。交叉编译：`dotnet build windows/QuotaBar.Windows`、`dotnet build windows/QuotaBar.Setup`。Windows候选：`python scripts/build-windows-standalone.py` 或 `scripts/build-windows-standalone.ps1`，产物在 `.dist/standalone-windows/`。
+使用固定版本 Rust 工具链（`rust/rust-toolchain.toml`，Rust `1.100.1`）和 Python。Rust 工作区格式、Clippy 与单元测试可在 macOS 与 Windows 运行：`./.governance/project/check-rust`。Windows 独立包构建：`python scripts/build-windows-standalone.py` 或 `scripts/build-windows-standalone.ps1`，产物在 `.dist/standalone-windows/`。
 
 ## 实机验收反馈
 
@@ -44,8 +44,9 @@ Windows与macOS共用统一版本，准确版本以对应发布页和包内来�
 
 浮窗右键立即隐藏详情（含锁定），菜单期间不重新弹出；离开再进入后恢复悬停。系统通知受Windows通知和勿扰设置影响。升级从完整解压目录运行setup即可保留账号和设置，不需要先手工删除旧版。
 
-## v1.6.0 更新
+## v1.7.0 → v2.0.0 架构演进与更新说明
 
-提醒页提供三渠道总开关、五类勾选矩阵及列全选；消息提醒中的未读和历史保存在本机，打开详情自动标记当前消息已读，全部已读不删除历史。显示页背景透明度与拖动位置保存为偏好。
-
-遇到 `ERROR_INVALID_HANDLE (6)` 时，消息历史和偏好保存保留正常原子路径，仅对该错误使用有备份的兼容复制；恢复失败后保护有效备份并停止继续覆盖。具体恢复见[故障排查](TROUBLESHOOTING.md)。应用内更新助手就绪期限为120秒；自动检查在启动约10秒后执行，这两个时间控制不同阶段。
+- **从 `.NET 10 / WPF` 演进至共享 Rust 核心 + 原生 Win32 UI**：v1.7.0 仍为自包含 `.NET 10 / WPF` 正式包；当前源码（v2.0.0 候选基线）已彻底移除 `.NET` 运行时依赖，由原生 `QuotaBar.exe` + `setup/QuotaBar.Setup.exe` + 官方 `runtime/codex.exe` 组成，显著缩减安装包体积并降低进程内存占用。
+- **1.x 跨代在线升级兼容**：为保障存量 `<= v1.7.0` 客户端顺利通过应用内更新升级至原生 Rust 版本，独立包内附带约 1 KiB 的纯元数据兼容桩 `QuotaBar.dll`（零可执行代码、零 `.NET` 依赖），并由新版更新器同时校验 `QuotaBar.exe` 原生 PE 版本身份与兼容桩身份。
+- **消息中心与存储保护**：提醒页提供三渠道总开关、五类勾选矩阵及列全选；消息提醒中的未读和历史保存在本机，打开详情自动标记当前消息已读，支持单条删除与清理已读，“全部已读”不删除历史。显示页背景透明度与拖动位置保存为偏好。
+- 遇到 `ERROR_INVALID_HANDLE (6)` 时，消息历史和偏好保存保留正常原子路径，仅对该错误使用有备份的兼容复制；恢复失败后保护有效备份并停止继续覆盖。具体恢复见[故障排查](TROUBLESHOOTING.md)。应用内更新助手就绪期限为120秒；自动检查在启动约10秒后执行，这两个时间控制不同阶段。

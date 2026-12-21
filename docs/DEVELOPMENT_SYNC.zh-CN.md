@@ -4,7 +4,7 @@ GitHub 保存共享代码和验证记录。两台实机分别构建、安装和�
 
 ## 顺序交接
 
-一个功能使用一个 `codex/<type>/<slug>` 分支和一个草稿 PR。提交前执行快速检查，普通推送自动执行快速检查及本机平台测试。Windows 使用 Git Bash、Python 和 .NET 10，macOS 使用 Xcode、Python 3 和 .NET 10。
+一个功能使用一个 `codex/<type>/<slug>` 分支和一个草稿 PR。提交前执行快速检查，普通推送自动执行快速检查及本机平台测试。Windows 使用 Git Bash、Python 和固定版本 Rust（`rust/rust-toolchain.toml`，Rust `1.100.1`），macOS 使用 Xcode、Python 3 和固定版本 Rust（`rust/rust-toolchain.toml`，Rust `1.100.1`）。
 
 ```sh
 ./governance bootstrap
@@ -12,7 +12,7 @@ GitHub 保存共享代码和验证记录。两台实机分别构建、安装和�
 git push -u origin "$(git branch --show-current)"
 ```
 
-Windows 本地检查运行完整 Core 测试、应用和安装器构建、原生 Windows UI 测试。macOS 本地检查使用原有完整检查，包括 Swift、安装夹具、签名和 .NET 验证。GitHub 对开发分支推送及所有 PR 执行两端 CI。
+Windows 本地检查通过 `./.governance/project/check-rust` 运行完整 Rust 工作区格式、Clippy 与单元测试（覆盖核心逻辑、更新器与 `quotabar-win`）。macOS 本地检查使用完整检查 `./governance check all`，包括 Rust 工作区与 FFI 静态库、Swift 单测、安装夹具与签名验证。GitHub 对开发分支推送及所有 PR 执行两端 CI。
 
 需要把未完成的代码交给另一台实机时，可以显式使用草稿同步模式。它仍执行全部快速检查和本机测试，并在本机测试失败时输出失败状态，允许功能分支继续同步。
 

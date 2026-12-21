@@ -28,7 +28,7 @@ Hover to preview the detail card, click to pin or dismiss it, or lock it open. D
 
 <img src="docs/images/macos-details-en.png" alt="macOS quota detail card; account footer cropped out" width="360" />
 
-These two desktop crops are historical macOS v1.0.1 views. The feature screenshots below are native AppKit/WPF renderings from the current source with example data, captured on 2026-11-02. Fixture version numbers and message contents are examples, not release or account evidence. [Screenshot sources](docs/images/README.md).
+These two desktop crops are historical macOS v1.0.1 views. The feature screenshots below are native AppKit/WPF reference captures with example data from 2026-11-02 (the current Windows source has since moved to a shared Rust core + native Win32 UI with zero .NET runtime). Fixture version numbers and message contents are examples, not release or account evidence. [Screenshot sources](docs/images/README.md).
 
 ### Choose what alerts you, and where
 
@@ -95,7 +95,7 @@ Both platforms have native CI for UI, package provenance, startup/exit, installa
 
 ## Development
 
-macOS requires Xcode and the pinned official `codex-cli 0.144.1` binary:
+macOS requires Xcode, Rust (`rust/rust-toolchain.toml`, Rust `1.100.1`), and the pinned official `codex-cli 0.144.1` binary (both local builds and `./governance check all` compile the Rust workspace):
 
 ```bash
 ./governance doctor
@@ -110,6 +110,6 @@ Windows requires Rust (`rust/rust-toolchain.toml`) and Python:
 python scripts/build-windows-standalone.py
 ```
 
-Native source/tests live in `rust/` and `native/`; tools live in `scripts/`. Release Please owns product versions; published assets are immutable. Read the roadmap and resume the project board before development. Never commit credentials, runtime binaries or private device screenshots.
+Native source/tests live in `rust/` and `native/`; tools live in `scripts/`. Release Please owns product versions; published assets are immutable. Read the roadmap (`docs/PROJECT_PROGRESS-standalone-app.md`) before development. Never commit credentials, runtime binaries or private device screenshots.
 
 [Architecture](docs/ARCHITECTURE.md) · [Documentation](docs/README.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Governance](docs/GOVERNANCE.md)

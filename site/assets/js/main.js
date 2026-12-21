@@ -50,7 +50,7 @@
         '原生轻量常驻、隔离读取、灵活提醒与可靠校验，把额度状态变得清晰克制、触手可及。',
       featPlatformTitle: 'macOS & Windows 双端原生',
       featPlatformDesc:
-        'macOS 采用 Swift 6 / AppKit，支持菜单栏双行额度或透明单色图标；Windows 采用 .NET 10 / WPF 与彩色托盘提示。两端均提供可自由拖动并记住位置的悬浮按钮。',
+        'macOS 采用 Swift 6 / AppKit，支持菜单栏双行额度或透明单色图标；Windows 采用共享 Rust 核心 + 原生 Win32 UI（零 .NET 运行时依赖）与彩色托盘提示。两端均提供可自由拖动并记住位置的悬浮按钮。',
       featRuntimeTitle: '内嵌官方 Codex 运行时',
       featRuntimeDesc:
         '安装包直接内嵌固定版本官方 Codex 0.144.1 运行时并通过 stdio 通信，无需预装 CLI 或旧插件；后台约每 60 秒自动刷新并在失败时指数退避，关闭 Codex 桌面版仍照常工作。',
@@ -69,7 +69,7 @@
       previewKicker: '原生界面预览',
       previewTitle: '每一个细节都来自真实的原生界面',
       previewDesc:
-        '切换下方视图查看 macOS AppKit 与 Windows WPF 的真实控件渲染，支持点击放大查看细节。',
+        '切换下方视图查看 macOS AppKit 与 Windows 原生界面的真实控件渲染（当前源码采用共享 Rust 核心 + 原生 Win32 UI），支持点击放大查看细节。',
       galleryTabsAria: '界面截图切换',
       tabOverview: '菜单栏与浮窗',
       tabReminders: '提醒矩阵',
@@ -109,7 +109,7 @@
       panelUpdatesPt2: 'v1.7.0 新增默认关闭的“内测体验”，需二次确认才接收公开 Beta 提示',
       panelUpdatesPt3: '保留隔离账户与所有设置，标准安装路径下即可平滑原地升级',
       galleryFootnote:
-        '说明：提醒矩阵、消息历史、显示设置与更新截图取自源码原生 AppKit / WPF 渲染并使用示例测试数据（如 1.0.0 / 999.0.0 为测试夹具），不代表真实账户信息。',
+        '说明：提醒矩阵、消息历史、显示设置与更新截图取自原生界面渲染并使用示例测试数据（如 1.0.0 / 999.0.0 为测试夹具；当前源码 Windows 端已切换至共享 Rust 核心 + 原生 Win32 UI），不代表真实账户信息。',
       downloadKicker: '获取应用',
       downloadTitle: '下载 QuotaBar 最新正式版',
       downloadDesc:
@@ -131,7 +131,7 @@
       windowsCardTitle: 'Windows 11 x64',
       windowsMinOs: 'Windows 11 x64',
       windowsCardNote:
-        '自包含 .NET 10 与官方 Codex 0.144.1 运行时（未代码签名），每用户安装到 %LOCALAPPDATA%\\Programs\\QuotaBar，无需管理员权限。',
+        '共享 Rust 核心 + 原生 Win32 UI（零 .NET 运行时依赖），内嵌官方 Codex 0.144.1 运行时（未代码签名），每用户安装到 %LOCALAPPDATA%\\Programs\\QuotaBar，无需管理员权限。',
       windowsDownloadBtn: '下载 Windows ZIP 安装包',
       windowsDownloadBtnVer: '下载 Windows ZIP (v{version})',
       checksumAndAssets: '校验文件与完整资产',
@@ -218,7 +218,7 @@
         'Native desktop polish, isolated quota collection, flexible alert routing, and verifiable updates in one focused utility.',
       featPlatformTitle: 'Native macOS & Windows',
       featPlatformDesc:
-        'Built with Swift 6 / AppKit on macOS (two-line menu bar quota or monochrome template icon) and .NET 10 / WPF on Windows (colored tray icon & tooltip), both with a draggable floating pill.',
+        'Built on a shared Rust core with Swift 6 / AppKit on macOS (two-line menu bar quota or monochrome template icon) and native Win32 UI on Windows (zero .NET runtime, colored tray icon & tooltip), both with a draggable floating pill.',
       featRuntimeTitle: 'Bundled Official Codex Runtime',
       featRuntimeDesc:
         'Ships with the pinned official Codex 0.144.1 binary over stdio JSON-RPC. No separate CLI install or old plugin needed; refreshes roughly every 60s with backoff even when Codex desktop is closed.',
@@ -237,7 +237,7 @@
       previewKicker: 'Native Interface',
       previewTitle: 'Every view rendered by real native controls',
       previewDesc:
-        'Explore real macOS AppKit and Windows WPF interface captures below. Click any screenshot to inspect it full-size.',
+        'Explore real macOS AppKit and Windows native UI captures below (current source uses a shared Rust core + native Win32 UI). Click any screenshot to inspect it full-size.',
       galleryTabsAria: 'Interface screenshot tabs',
       tabOverview: 'Menu Bar & Pill',
       tabReminders: 'Alert Matrix',
@@ -277,7 +277,7 @@
       panelUpdatesPt2: 'v1.7.0 adds an opt-in Beta experience (off by default, requires two confirmations)',
       panelUpdatesPt3: 'Preserves your isolated account and preferences across standard-path upgrades',
       galleryFootnote:
-        'Note: Reminder matrix, message history, display, and update screenshots are native AppKit/WPF renderings captured with synthetic fixture data (such as 1.0.0 / 999.0.0), not live account evidence.',
+        'Note: Reminder matrix, message history, display, and update screenshots are native UI renderings captured with synthetic fixture data (such as 1.0.0 / 999.0.0; current Windows source uses a shared Rust core + native Win32 UI), not live account evidence.',
       downloadKicker: 'Get QuotaBar',
       downloadTitle: 'Download the latest stable release',
       downloadDesc:
@@ -299,7 +299,7 @@
       windowsCardTitle: 'Windows 11 x64',
       windowsMinOs: 'Windows 11 x64',
       windowsCardNote:
-        'Self-contained .NET 10 & official Codex 0.144.1 runtime (unsigned package). Per-user install to %LOCALAPPDATA%\\Programs\\QuotaBar.',
+        'Shared Rust core + native Win32 UI (zero .NET runtime) with bundled official Codex 0.144.1 runtime (unsigned package). Per-user install to %LOCALAPPDATA%\\Programs\\QuotaBar.',
       windowsDownloadBtn: 'Download Windows ZIP',
       windowsDownloadBtnVer: 'Download Windows ZIP (v{version})',
       checksumAndAssets: 'Checksums & release assets',

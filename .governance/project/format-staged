@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+repo_root=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
+if ! git -C "$repo_root" diff --cached --name-only --diff-filter=ACMR | grep -Eq '^rust/.*\.rs$'; then
+  exit 0
+fi
+if ! command -v cargo >/dev/null 2>&1; then
+  if [ -n "${HOME:-}" ] && { [ -x "$HOME/.cargo/bin/cargo" ] || [ -x "$HOME/.cargo/bin/cargo.exe" ]; }; then
+    PATH="$HOME/.cargo/bin:$PATH"
+    export PATH
+  fi
+fi
+exec cargo fmt --manifest-path "$repo_root/rust/Cargo.toml" --all -- --check

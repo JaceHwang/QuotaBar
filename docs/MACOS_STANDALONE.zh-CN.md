@@ -37,7 +37,7 @@ bash scripts/build-macos-standalone.sh
 python3 scripts/install-macos-standalone.py install --candidate '/完整路径/QuotaBar.app'
 ```
 
-构建要求本机 Xcode、Apple Silicon 和固定官方 CLI `codex-cli 0.144.1`，也可用 `CUS_RUNTIME_BINARY` 指向已验证的同版本程序。产物包含 app、DMG、许可、来源及源码快照、校验摘要，安装后的应用只使用自身内嵌运行时。
+构建要求本机 Xcode、Apple Silicon、固定版本 Rust 工具链（`rust/rust-toolchain.toml`，Rust `1.100.1`）和固定官方 CLI `codex-cli 0.144.1`，也可用 `CUS_RUNTIME_BINARY` 指向已验证的同版本程序。产物包含 app、DMG、许可、来源及源码快照、校验摘要，安装后的应用只使用自身内嵌运行时。
 
 安装器默认停用旧插件 enabled flag 和 LaunchAgent，并停止旧 companion；只修改目标插件的 flag，不删除插件缓存或覆盖整个 Codex 配置。私有备份与恢复日志保存在数据根目录的 `.StandaloneBackups` 及 `standalone-*.json`。安装中断后再次执行安装器会先恢复未完成事务。
 
@@ -54,8 +54,8 @@ python3 scripts/install-macos-standalone.py uninstall
 
 详细状态和待验证项见[开发进度](PROJECT_PROGRESS-standalone-app.md)及[实机验收记录](validation/macos-standalone.md)。
 
-## 额度表情与管理
+## 设置、提醒与消息中心
 
-设置现为账户、显示、额度表情与管理、更新四个侧栏页面。四项体验默认开启，已保存的关闭选择保持。悬浮角色28pt，恢复为紫色星星眼及局部星光；恢复提醒或庆祝任一开启，同次事件只发一条系统通知。预览同步示例通知，不改真实基线。浮窗右键隐藏包含锁定状态的详情，移出再进入后恢复悬停。
+设置采用**账户、显示、提醒、手机推送、关于应用**五个侧栏页面。提醒页提供五类事件 × 三渠道（气泡、系统通知、可选 Bark 手机推送）矩阵及可增删阈值；已保存的关闭选择保持。消息中心在同一时间线中展示未读与已读历史，支持单条已读、全部已读（不删除历史）、**单条删除**与**清理已读**。悬浮角色 28pt，恢复为紫色星星眼及局部星光；恢复提醒或庆祝任一开启，同次事件只发一条系统通知。预览同步示例通知，不改真实基线。浮窗右键隐藏包含锁定状态的详情，移出再进入后恢复悬停。
 
 2026-10-21用户确认macOS及Windows实机测试通过；该反馈不代替最低系统、VoiceOver、自然账户事件及长期设备矩阵的逐项证据。
