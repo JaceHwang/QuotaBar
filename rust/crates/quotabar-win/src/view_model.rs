@@ -813,7 +813,7 @@ pub fn build_floating_rows(
     let mut rows = Vec::with_capacity(2);
     for window in std::iter::once(&quota.primary).chain(quota.secondary.iter()) {
         let rem = window.remaining_percent;
-        let reset = QuotaResetCountdownFormatter::format(window.resets_at, now, language);
+        let reset = QuotaResetCountdownFormatter::format(now, window.resets_at, language);
         rows.push(FloatingQuotaRow {
             period_label: period_short_label(window.window_duration_mins, copy),
             percent_text: format!("{rem}%"),

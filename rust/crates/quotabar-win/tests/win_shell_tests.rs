@@ -36,7 +36,8 @@ use quotabar_win::paths::{
 };
 use quotabar_win::secrets::{BarkSecretState, BarkSecretStore, InMemoryBarkSecretStore};
 use quotabar_win::view_model::{
-    AppCommand, RgbColor, SettingsPage, ShellEffect, clamped_span, scaled_top_level_bounds,
+    AppCommand, RgbColor, SettingsPage, ShellEffect, build_floating_rows, clamped_span,
+    scaled_top_level_bounds,
 };
 use quotabar_win::{SHELL_NAME, bark_credential_target, wired_contract_summary};
 
@@ -614,6 +615,22 @@ fn installed_version_resolution_handles_release_and_candidate_provenance() {
     assert!(!resolved.is_development_candidate);
     let copy = QuotaLocalization::new(CodexDisplayLanguage::SimplifiedChinese);
     assert_eq!(resolved.display_version(&copy), "1.7.0-beta.1 (内测版)");
+}
+
+#[test]
+fn build_floating_rows_formats_future_reset_countdowns() {
+    let now = UtcTimestamp::from_secs(1_760_000_000.0);
+    let quota = sample_quota(30.0, 44.0, now);
+    let zh = QuotaLocalization::new(CodexDisplayLanguage::SimplifiedChinese);
+    let rows_zh = build_floating_rows(&quota, now, CodexDisplayLanguage::SimplifiedChinese, &zh);
+    assert_eq!(rows_zh.len(), 2);
+    assert_eq!(rows_zh[0].reset_text, "· 0天2小时");
+    assert_eq!(rows_zh[1].reset_text, "· 3天0小时");
+
+    let en = QuotaLocalization::new(CodexDisplayLanguage::English);
+    let rows_en = build_floating_rows(&quota, now, CodexDisplayLanguage::English, &en);
+    assert_eq!(rows_en[0].reset_text, "· 0d 2h");
+    assert_eq!(rows_en[1].reset_text, "· 3d 0h");
 }
 
 #[test]
