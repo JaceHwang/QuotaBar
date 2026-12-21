@@ -1,5 +1,20 @@
 # 独立额度应用开发进度
 
+### 2026-12-21 v2.0.0 正式发布证据与双平台资产发布
+
+基于 Stage 5 发版流程，`PR #90`（`chore(main): release 2.0.0`）squash 合入 `main` 产生发布提交 `840b3560604bce4119dcb553249c0319a47f1d99`（`github-actions[bot]`，无 `(#NN)` 后缀，沿用 `452ee33` 惯例），Release Please 据此创建轻量标签 **`v2.0.0`**（指向同一提交）与草稿 Release `v2.0.0`（`isPrerelease=false`）。`check-release-ci.py` 门禁要求标签提交上的 `CI` 工作流（macOS + Windows）双端 `completed/success`；因 GitHub `macos-26` 托管运行器容量紧张，CI macOS 作业在前 5 次 15 分钟获取窗口均被取消（`runner=null`）后，以约 7 分钟间隔耐心重试，于第 6 次成功获取运行器并通过（CI 运行 `50861119918` attempt 6，macOS + Windows 双端 `success`，`head_sha` 精确为 `840b356`）。随后严格顺序触发 `publish-platform.yml` 双平台构建发布（严禁并发，防止 Release Notes 状态表被覆写）：
+
+- **macOS `macos-arm64` 资产**（`publish-platform.yml` 运行 `50879092018`，attempt 3 `success`，同样经 `macos-26` 运行器耐心重试）上传 5 个资产：
+  - `codex-quota-v2.0.0-macos-arm64.dmg` — 体积 `117,960,723 B`（`112.55 MiB`），SHA-256 `5b9de0f8c9d6b032bd83a556661cbdcbbfc3417570e30dc1ab0ee7a37674eb62`
+  - `CODEX-QUOTA-PROVENANCE.json`（`913 B`）、`CODEX-QUOTA-INSTALL.zh-CN.md`（`7,033 B`）、`install-macos-standalone.py`（`16,324 B`）、`CODEX-QUOTA-SHA256SUMS.txt`（`384 B`）
+- **Windows `windows-x64` 资产**（`publish-platform.yml` 运行 `50887910341`，`success`，`windows-latest` 一次获取运行器）上传 5 个资产：
+  - `QuotaBar-2.0.0-windows-x64.zip` — 体积 `125,465,901 B`（`119.70 MiB`），SHA-256 `ef3499ac5b17ca2dc2964b26700352f5e3c9c8949aaa41568b9864dd9a2fabf9`
+  - `QUOTABAR-WINDOWS-PROVENANCE.json`（`15,936 B`）、`QUOTABAR-WINDOWS-INSTALL.zh-CN.md`（`7,647 B`）、`QUOTABAR-WINDOWS-VERIFICATION.json`（`397 B`）、`QUOTABAR-WINDOWS-SHA256SUMS.txt`（`401 B`）
+- **Release `v2.0.0` 状态**：10 个资产全部上传后 `isDraft=false`、`isPrerelease=false`，已作为公开 Latest Release 发布；链接 `https://github.com/JaceHwang/QuotaBar/releases/tag/v2.0.0`。
+- **Pages 更新源验证**：Windows 资产发布完成后 `workflow_run` 自动触发 `Publish update feed`（`update-feed.yml` 运行 `50888349981`，`completed/success`；此前对应失败发布尝试的两次触发按 `workflow_run.conclusion == 'success'` 条件正确 `skipped`）；线上 `https://jacehwang.github.io/QuotaBar/updates.json` 实测 `stable["macos-arm64"].version == "2.0.0"` 且 `stable["windows-x64"].version == "2.0.0"`，双端 `downloadURL` 分别指向 `codex-quota-v2.0.0-macos-arm64.dmg` 与 `QuotaBar-2.0.0-windows-x64.zip`，`publishedAt` `2026-12-21T19:59:47Z`，Release Notes 状态表双端 `available`。
+- **历史 PR 清理**：发版前关闭 6 个陈旧开放 PR — `#93`（macOS 通知气泡崩溃修复）、`#75`（Windows beta 设置持久化与设备草稿同步）、`#67`（通知气泡保留至确认）、`#59`（v1.4.0 发布证据）、`#41`（v1.0.1 跨平台发布证据）、`#10`（macOS 额度详情控件），均于 `2026-12-21T16:22–16:23Z` 关闭；发版时活动 PR 仅 `#112`（已合入 `660fc99`）与 `#90`（已合入 `840b356`）。
+- **本步骤同步**：将 `README.md`、`README.zh-CN.md`、`site/index.html`、`site/assets/js/main.js`（`FALLBACK_VERSION = '2.0.0'`）及 `scripts/test-pages-site.py` 中的公开稳定版下载链接与版本号从 `1.7.0` 更新为 `2.0.0`（沿用 `452ee33` 惯例，历史 `1.6.0`/`1.4.0` 功能引入说明保持不变）。
+
 ### 2026-12-21 Windows 11 实机验收与 200% DPI / 浮窗倒计时修复
 
 基线为 Stage 4 PR #114 合入提交 `5e8136f`，开发分支为 `codex/fix/win-hidpi-settings-clamp`（PR #112）。在 Windows 11 25H2 Build `26200.9168` x64、单屏 `3000×2000` **200% DPI（192 DPI）** 物理机实机验收中发现并修复三项缺陷：

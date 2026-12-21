@@ -4,7 +4,7 @@
   var STORAGE_LANG = 'quotabar.site.lang';
   var STORAGE_THEME = 'quotabar.site.theme';
   var ALLOWED_RELEASE_PREFIX = 'https://github.com/JaceHwang/QuotaBar/releases/';
-  var FALLBACK_VERSION = '1.7.0';
+  var FALLBACK_VERSION = '2.0.0';
 
   var I18N = {
     'zh-CN': {
@@ -106,7 +106,7 @@
       panelUpdatesBody:
         '启动约 10 秒后自动检查更新，成功后每 24 小时检查一次，绝不静默自动安装。点击“立即更新”后校验官方 GitHub 资产的大小、SHA-256 与来源证明，交接前随时可取消，异常自动回退旧版本。',
       panelUpdatesPt1: '支持稍后提醒（24 小时）或跳过指定版本，完全尊重用户节奏',
-      panelUpdatesPt2: 'v1.7.0 新增默认关闭的“内测体验”，需二次确认才接收公开 Beta 提示',
+      panelUpdatesPt2: 'v2.0.0 包含默认关闭的“内测体验”，需二次确认才接收公开 Beta 提示',
       panelUpdatesPt3: '保留隔离账户与所有设置，标准安装路径下即可平滑原地升级',
       galleryFootnote:
         '说明：提醒矩阵、消息历史、显示设置与更新截图取自原生界面渲染并使用示例测试数据（如 1.0.0 / 999.0.0 为测试夹具；当前源码 Windows 端已切换至共享 Rust 核心 + 原生 Win32 UI），不代表真实账户信息。',
@@ -274,7 +274,7 @@
       panelUpdatesBody:
         'Automatic checks run ~10 seconds after launch and every 24 hours after success without ever auto-installing. Update now verifies official release size, SHA-256, and provenance with cancellation before handoff and rollback on failure.',
       panelUpdatesPt1: 'Supports 24-hour snooze and skipping a specific version at your own pace',
-      panelUpdatesPt2: 'v1.7.0 adds an opt-in Beta experience (off by default, requires two confirmations)',
+      panelUpdatesPt2: 'v2.0.0 includes an opt-in Beta experience (off by default, requires two confirmations)',
       panelUpdatesPt3: 'Preserves your isolated account and preferences across standard-path upgrades',
       galleryFootnote:
         'Note: Reminder matrix, message history, display, and update screenshots are native UI renderings captured with synthetic fixture data (such as 1.0.0 / 999.0.0; current Windows source uses a shared Rust core + native Win32 UI), not live account evidence.',
