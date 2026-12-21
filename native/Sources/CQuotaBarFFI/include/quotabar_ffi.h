@@ -20,6 +20,16 @@ typedef struct QuotaBarBarkDeliveryStore QuotaBarBarkDeliveryStore;
 
 typedef void (*QuotaBarEventCallback)(const char *event_json, void *user_data);
 
+typedef struct QuotaBarDownloadCancel QuotaBarDownloadCancel;
+typedef void (*QuotaBarDownloadProgress)(uint64_t received, void *user_data);
+
+/* Keep the handle and callback context live until the download and cancellation calls finish. */
+QuotaBarDownloadCancel *quotabar_ffi_download_cancel_new(void);
+void quotabar_ffi_download_cancel_trigger(const QuotaBarDownloadCancel *handle);
+void quotabar_ffi_download_cancel_free(QuotaBarDownloadCancel *handle);
+char *quotabar_ffi_download_asset(const char *req_json, const QuotaBarDownloadCancel *handle,
+                                  QuotaBarDownloadProgress progress, void *user_data);
+
 uint32_t quotabar_ffi_abi_version(void);
 void quotabar_ffi_string_free(char *ptr);
 char *quotabar_ffi_invoke(const char *op, const char *req_json);

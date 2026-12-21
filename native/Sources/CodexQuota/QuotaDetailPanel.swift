@@ -17,9 +17,11 @@ final class QuotaDetailPanel {
     private var requestedHeight: CGFloat?
     var onOpenURL: ((URL) -> Void)?
     var onSettingsButtonTapped: ((CGRect) -> Void)?
+    var onHeightChanged: ((CGFloat) -> Void)?
     var onLockOpenToggle: (() -> Void)?
 
-    init() {
+    init(requestedHeight: CGFloat? = nil) {
+        self.requestedHeight = requestedHeight
         panel = PassivePanel(
             contentRect: .zero,
             styleMask: [.borderless, .nonactivatingPanel],
@@ -192,6 +194,10 @@ final class QuotaDetailPanel {
     }
 
     private func finishResize() {
+        if requestedHeight != nil {
+            requestedHeight = panel.frame.height
+            onHeightChanged?(panel.frame.height)
+        }
         guard
             let content = lastContent,
             let indicatorFrame = lastIndicatorFrame,
@@ -296,6 +302,7 @@ final class QuotaDetailCardView: NSView {
         title.lineBreakMode = .byTruncatingTail
 
         let displayedVersion = version ?? (
+            Bundle.main.object(forInfoDictionaryKey: "CUSFullVersion") as? String ??
             Bundle.main.object(
                 forInfoDictionaryKey: "CFBundleShortVersionString"
             ) as? String ?? "dev"

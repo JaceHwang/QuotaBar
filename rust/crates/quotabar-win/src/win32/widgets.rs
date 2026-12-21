@@ -255,16 +255,18 @@ pub fn draw_toggle_switch(
 }
 
 /// Draws a modern rounded square checkbox matching `NotificationMatrixSettingsView`.
+/// Draws a checkbox. A missing selection is shown as a horizontal mark.
 pub fn draw_checkbox(
     surface: &mut LayeredSurface,
     x: i32,
     y: i32,
     size: i32,
-    checked: bool,
+    selection: Option<bool>,
     enabled: bool,
     dark: bool,
     scale: f64,
 ) -> UiRect {
+    let checked = selection != Some(false);
     let radius = (4.5 * scale).round() as i32;
     let alpha = if enabled { 255 } else { 110 };
     let fill = if checked {
@@ -295,6 +297,18 @@ pub fn draw_checkbox(
         let fy = f64::from(y);
         let sz = f64::from(size);
         let stroke = (1.8 * scale).max(1.4);
+        if selection.is_none() {
+            surface.draw_line_aa(
+                fx + sz * 0.25,
+                fy + sz * 0.5,
+                fx + sz * 0.75,
+                fy + sz * 0.5,
+                stroke,
+                ink,
+                alpha,
+            );
+            return UiRect::new(x, y, size, size);
+        }
         surface.draw_line_aa(
             fx + sz * 0.24,
             fy + sz * 0.52,

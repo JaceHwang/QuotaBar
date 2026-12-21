@@ -1158,6 +1158,11 @@ impl NotificationHub {
         self.message_store.reload()
     }
 
+    /// Forwards pointer interaction to the shared presentation state.
+    pub fn set_interacting(&mut self, interacting: bool, now: UtcTimestamp) {
+        self.presentation_state.set_interacting(interacting, now);
+    }
+
     /// Advances bubble timers and drains completed Bark sends.
     pub fn tick(&mut self, now: UtcTimestamp) -> Vec<NotificationEffect> {
         let _ = self.bark.poll_outcomes();

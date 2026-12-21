@@ -1533,6 +1533,14 @@ fn handle_http_fetch_release_metadata(req_json: &str) -> String {
 }
 
 fn handle_http_download_asset(req_json: &str) -> String {
+    download_asset(req_json, None, |_| {})
+}
+
+pub(crate) fn download_asset(
+    req_json: &str,
+    cancel: Option<&quotabar_runtime::DownloadCancellation>,
+    mut progress: impl FnMut(u64),
+) -> String {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Req {
@@ -1551,9 +1559,17 @@ fn handle_http_download_asset(req_json: &str) -> String {
         RestrictedHttpClient::new()
     };
     let mut final_bytes = 0_u64;
-    match client.download_asset(&req.asset, Path::new(&req.destination), None, &mut |n| {
-        final_bytes = n;
-    }) {
+    let destination = Path::new(&req.destination);
+    let mut on_progress = |received| {
+        final_bytes = received;
+        progress(received);
+    };
+    let result = if let Some(cancel) = cancel {
+        client.download_asset_interruptible(&req.asset, destination, cancel, &mut on_progress)
+    } else {
+        client.download_asset(&req.asset, destination, None, &mut on_progress)
+    };
+    match result {
         Ok(()) => ok_json(json!({ "received": final_bytes })),
         Err(e) => err_json("http_error", &e.to_string()),
     }

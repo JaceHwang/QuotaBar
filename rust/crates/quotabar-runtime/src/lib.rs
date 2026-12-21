@@ -14,9 +14,9 @@ pub mod protocol;
 pub use client::{AppServerClient, AppServerConfig, DEFAULT_RESTART_DELAYS_MS, EventCallback};
 pub use error::{HttpError, RuntimeError};
 pub use http::{
-    HttpResponse, HttpSecurityPolicy, MAX_BARK_REQUEST_BYTES, MAX_BARK_RESPONSE_BYTES,
-    MAX_DOWNLOAD_REDIRECTS, MAX_UPDATE_FEED_BYTES, RestrictedHttpClient, RestrictedUpdateTransport,
-    UpdateFeedFetchResult,
+    DownloadCancellation, HttpResponse, HttpSecurityPolicy, MAX_BARK_REQUEST_BYTES,
+    MAX_BARK_RESPONSE_BYTES, MAX_DOWNLOAD_REDIRECTS, MAX_UPDATE_FEED_BYTES, RestrictedHttpClient,
+    RestrictedUpdateTransport, UpdateFeedFetchResult,
 };
 pub use protocol::{
     AppServerProtocol, JsonRpcSequencer, LineBuffer, MAX_LINE_BYTES, ProtocolOutput, RuntimeEvent,

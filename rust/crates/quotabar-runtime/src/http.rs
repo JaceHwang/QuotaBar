@@ -13,8 +13,8 @@ use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use quotabar_model::product_links::REPOSITORY_SLUG;
@@ -128,6 +128,28 @@ impl HttpResponse {
         self.headers
             .get(&name.to_ascii_lowercase())
             .map(String::as_str)
+    }
+}
+
+/// One-shot cancellation state for an interruptible download.
+#[derive(Debug, Default)]
+pub struct DownloadCancellation {
+    cancelled: AtomicBool,
+    agent: Mutex<Option<Agent>>,
+}
+
+impl DownloadCancellation {
+    /// Signals cancellation and shuts down connections to wake blocked reads.
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+        if let Some(agent) = self
+            .agent
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+        {
+            agent.shutdown();
+        }
     }
 }
 
@@ -364,13 +386,68 @@ impl RestrictedHttpClient {
     ///
     /// # Errors
     /// Returns [`HttpError`] on URL/redirect/range/encoding/digest violations, cancellation, or I/O error.
-    #[allow(clippy::too_many_lines)]
     pub fn download_asset(
         &self,
         asset: &UpdateAsset,
         destination: &Path,
         cancel_flag: Option<&AtomicBool>,
         on_progress: &mut dyn FnMut(u64),
+    ) -> Result<(), HttpError> {
+        let agent =
+            build_agent(self.effective_policy(HttpSecurityPolicy::release_download(asset.size)));
+        self.download_asset_with_agent(asset, destination, cancel_flag, on_progress, &agent)
+    }
+
+    /// Downloads using a dedicated HTTP agent that cancellation can shut down.
+    ///
+    /// # Errors
+    /// Returns download validation, transport, or cancellation errors.
+    pub fn download_asset_interruptible(
+        &self,
+        asset: &UpdateAsset,
+        destination: &Path,
+        cancellation: &DownloadCancellation,
+        on_progress: &mut dyn FnMut(u64),
+    ) -> Result<(), HttpError> {
+        let agent =
+            build_agent(self.effective_policy(HttpSecurityPolicy::release_download(asset.size)));
+        {
+            let mut active = cancellation
+                .agent
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            check_cancelled(Some(&cancellation.cancelled))?;
+            if active.is_some() {
+                return Err(HttpError::Transport(
+                    "Download handle is already in use".to_owned(),
+                ));
+            }
+            *active = Some(agent.clone());
+        }
+        let result = self.download_asset_with_agent(
+            asset,
+            destination,
+            Some(&cancellation.cancelled),
+            on_progress,
+            &agent,
+        );
+        cancellation
+            .agent
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        check_cancelled(Some(&cancellation.cancelled))?;
+        result
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn download_asset_with_agent(
+        &self,
+        asset: &UpdateAsset,
+        destination: &Path,
+        cancel_flag: Option<&AtomicBool>,
+        on_progress: &mut dyn FnMut(u64),
+        agent: &Agent,
     ) -> Result<(), HttpError> {
         if !self.allow_insecure_loopback {
             validate_release_asset_url(&asset.url)?;
@@ -404,7 +481,7 @@ impl RestrictedHttpClient {
             let response = self.open_validated_download_stream(
                 &asset.url,
                 range_header.as_deref(),
-                HttpSecurityPolicy::release_download(asset.size),
+                agent,
                 cancel_flag,
             )?;
 
@@ -546,16 +623,14 @@ impl RestrictedHttpClient {
         &self,
         initial_url: &str,
         range_header: Option<&str>,
-        policy: HttpSecurityPolicy,
+        agent: &Agent,
         cancel_flag: Option<&AtomicBool>,
     ) -> Result<ureq::http::Response<ureq::Body>, HttpError> {
-        let effective = self.effective_policy(policy);
-        let agent = build_agent(effective);
         let mut current_url = initial_url.to_owned();
 
         for hop in 0..=MAX_DOWNLOAD_REDIRECTS {
             check_cancelled(cancel_flag)?;
-            validate_url(&current_url, effective.allow_insecure_loopback)?;
+            validate_url(&current_url, self.allow_insecure_loopback)?;
             let mut req = agent
                 .get(&current_url)
                 .header("User-Agent", "QuotaBar")

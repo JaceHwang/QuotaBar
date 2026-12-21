@@ -262,8 +262,11 @@ fn line_buffer_splits_crlf_and_rejects_oversized_lines() {
     );
     assert_eq!(buf.append(b"2}\n").unwrap(), vec![r#"{"b":2}"#]);
 
-    let huge = vec![b'x'; MAX_LINE_BYTES + 16];
-    assert!(buf.append(&huge).is_err());
+    let chunk = [b'x'; 8192];
+    for _ in 0..MAX_LINE_BYTES / chunk.len() {
+        assert_eq!(buf.append(&chunk).unwrap(), Vec::<String>::new());
+    }
+    assert!(buf.append(&chunk).is_err());
 }
 
 #[test]
@@ -375,6 +378,49 @@ for raw in sys.stdin:
     client.stop();
     assert!(!client.is_running());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn successful_handshake_restores_restart_budget() {
+    let Some(python) = find_python() else {
+        return;
+    };
+    let dir = temp_dir("fake-recovery");
+    let mut cfg = AppServerConfig::new(&python);
+    cfg.working_directory = Some(dir.clone());
+    cfg.arguments = vec!["-u".to_owned(), "-c".to_owned(), r#"
+import json, pathlib, sys
+counter = pathlib.Path("runs.txt")
+count = int(counter.read_text()) + 1 if counter.exists() else 1
+counter.write_text(str(count))
+if count >= 2:
+    initialize = json.loads(sys.stdin.readline())
+    print(json.dumps({"id": initialize["id"], "result": {"serverInfo": {"name": "fake"}}}), flush=True)
+    sys.stdin.readline()
+"#.to_owned()];
+    cfg.restart_delays_ms = vec![25];
+    let (client, _events) = AppServerClient::new(cfg, None);
+    client.start().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let reached_fourth_start = loop {
+        if std::fs::read_to_string(dir.join("runs.txt"))
+            .ok()
+            .and_then(|s| s.parse::<u32>().ok())
+            .is_some_and(|count| count >= 4)
+        {
+            break true;
+        }
+        if Instant::now() >= deadline {
+            break false;
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+    client.stop();
+    let _ = std::fs::remove_dir_all(dir);
+    assert!(
+        reached_fourth_start,
+        "handshake did not restore restart budget"
+    );
 }
 
 #[test]

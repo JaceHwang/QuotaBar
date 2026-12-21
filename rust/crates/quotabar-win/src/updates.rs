@@ -828,7 +828,10 @@ fn run_install_worker(
     let Ok(cached_archive) = cache.get(
         &release.package,
         &mut transport,
-        |_| Ok(10 * 1024 * 1024 * 1024),
+        |path| {
+            available_space_for_path(path)
+                .map_err(|error| quotabar_store::StoreError::io(error.to_string()))
+        },
         |received| {
             let _ = progress_tx.send(InstallWorkerEvent::Progress {
                 phase: UpdateOperationPhase::Downloading,
@@ -847,7 +850,10 @@ fn run_install_worker(
     let Ok(cached_provenance) = cache.get(
         &release.provenance,
         &mut transport,
-        |_| Ok(10 * 1024 * 1024 * 1024),
+        |path| {
+            available_space_for_path(path)
+                .map_err(|error| quotabar_store::StoreError::io(error.to_string()))
+        },
         |_| {},
     ) else {
         let _ = tx.send(if cancel.load(Ordering::SeqCst) {

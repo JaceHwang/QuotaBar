@@ -40,6 +40,7 @@ pub struct LayeredSurface {
     bits: *mut u8,
     width: i32,
     height: i32,
+    text_mask: Option<Box<Self>>,
 }
 
 impl LayeredSurface {
@@ -97,6 +98,7 @@ impl LayeredSurface {
             bits: bits.cast::<u8>(),
             width: w,
             height: h,
+            text_mask: None,
         };
         surface.clear(0, 0, 0, 0);
         Some(surface)
@@ -782,41 +784,42 @@ impl LayeredSurface {
         if x1 <= x0 || y1 <= y0 {
             return;
         }
-        let rw = usize::try_from(x1 - x0).unwrap_or(0);
-        let rh = usize::try_from(y1 - y0).unwrap_or(0);
-        let stride = usize::try_from(self.width).unwrap_or(0) * 4;
-        let mut before = vec![0_u8; rw * rh * 4];
-        {
-            let pixels = self.pixels_mut();
-            for row in 0..rh {
-                let src_off = (usize::try_from(y0).unwrap_or(0) + row) * stride
-                    + usize::try_from(x0).unwrap_or(0) * 4;
-                let dst_off = row * rw * 4;
-                before[dst_off..dst_off + rw * 4]
-                    .copy_from_slice(&pixels[src_off..src_off + rw * 4]);
-                for px in 0..rw {
-                    pixels[src_off + px * 4 + 3] = 0xFE;
-                }
+        let mask_width = x1 - x0;
+        let mask_height = y1 - y0;
+        let mut mask = match self.text_mask.take() {
+            Some(mask) if mask.width >= mask_width && mask.height >= mask_height => mask,
+            cached => {
+                let width = cached
+                    .as_ref()
+                    .map_or(mask_width, |mask| mask.width.max(mask_width));
+                let height = cached
+                    .as_ref()
+                    .map_or(mask_height, |mask| mask.height.max(mask_height));
+                let Some(mask) = Self::new(width, height) else {
+                    return;
+                };
+                Box::new(mask)
             }
-        }
+        };
+        mask.clear(0, 0, 0, 0);
 
         // SAFETY: Selecting valid font into our owned memory DC.
-        let old_font = unsafe { SelectObject(self.hdc, font) };
+        let old_font = unsafe { SelectObject(mask.hdc, font) };
         // SAFETY: Setting transparent background mode on our memory DC.
-        unsafe { SetBkMode(self.hdc, i32::try_from(TRANSPARENT).unwrap_or(1)) };
+        unsafe { SetBkMode(mask.hdc, i32::try_from(TRANSPARENT).unwrap_or(1)) };
         // SAFETY: Setting text foreground color on our memory DC.
-        unsafe { SetTextColor(self.hdc, color.to_colorref()) };
+        unsafe { SetTextColor(mask.hdc, 0x00FF_FFFF) };
         let wide = to_wide(text);
         let mut rect = RECT {
-            left: x,
-            top: y,
-            right: x + w,
-            bottom: y + h,
+            left: x - x0,
+            top: y - y0,
+            right: x + w - x0,
+            bottom: y + h - y0,
         };
         // SAFETY: `wide` is NUL-terminated and `rect` is a valid mutable `RECT`.
         let _ = unsafe {
             DrawTextW(
-                self.hdc,
+                mask.hdc,
                 wide.as_ptr(),
                 i32::try_from(wide.len().saturating_sub(1)).unwrap_or(0),
                 &raw mut rect,
@@ -824,25 +827,21 @@ impl LayeredSurface {
             )
         };
         // SAFETY: Restoring previous font on our memory DC.
-        unsafe { SelectObject(self.hdc, old_font) };
+        unsafe { SelectObject(mask.hdc, old_font) };
         // SAFETY: Flushing GDI batch before reading DIB pixels directly.
         unsafe { GdiFlush() };
 
-        let pixels = self.pixels_mut();
-        for row in 0..rh {
-            let src_off = (usize::try_from(y0).unwrap_or(0) + row) * stride
-                + usize::try_from(x0).unwrap_or(0) * 4;
-            let dst_off = row * rw * 4;
-            for px in 0..rw {
-                let p = src_off + px * 4;
-                let b = dst_off + px * 4;
-                if pixels[p + 3] == 0xFE {
-                    pixels[p + 3] = before[b + 3];
-                } else {
-                    pixels[p + 3] = 255;
+        let stride = usize::try_from(mask.width).unwrap_or(0) * 4;
+        for (y, pixels) in (y0..y1).zip(mask.pixels().chunks_exact(stride)) {
+            for (x, bgra) in (x0..x1).zip(pixels.as_chunks::<4>().0) {
+                let sum = u16::from(bgra[0]) + u16::from(bgra[1]) + u16::from(bgra[2]);
+                let coverage = ((sum + 1) / 3) as u8;
+                if coverage > 0 {
+                    self.blend_pixel(x, y, color.r, color.g, color.b, coverage);
                 }
             }
         }
+        self.text_mask = Some(mask);
     }
 
     /// Commits this premultiplied BGRA surface to a `WS_EX_LAYERED` window via `UpdateLayeredWindow`.

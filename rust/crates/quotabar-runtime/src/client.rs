@@ -4,7 +4,7 @@
 //! Uses only `std::thread` and `std::sync::mpsc` — zero async runtime dependencies.
 
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{ChildStdin, ChildStdout};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -16,7 +16,7 @@ use quotabar_model::TimeZoneOffset;
 
 use crate::error::RuntimeError;
 use crate::process_tree::ManagedProcess;
-use crate::protocol::{AppServerProtocol, MAX_LINE_BYTES, ProtocolOutput, RuntimeEvent};
+use crate::protocol::{AppServerProtocol, LineBuffer, ProtocolOutput, RuntimeEvent};
 
 /// Default bounded restart backoff schedule in milliseconds (`500ms`, `2s`, `5s`).
 pub const DEFAULT_RESTART_DELAYS_MS: &[u64] = &[500, 2_000, 5_000];
@@ -78,6 +78,7 @@ enum ActorMessage {
     Logout {
         reply: mpsc::Sender<Result<(), RuntimeError>>,
     },
+    SetTimezoneOffset(TimeZoneOffset),
     ExpireRequests {
         cutoff_ms: i64,
         reply: mpsc::Sender<()>,
@@ -275,6 +276,11 @@ impl AppServerClient {
             .map_err(|_| RuntimeError::TransportUnavailable)?
     }
 
+    /// Updates the timezone offset applied to subsequent protocol messages.
+    pub fn set_timezone_offset(&self, offset: TimeZoneOffset) {
+        let _ = self.tx.send(ActorMessage::SetTimezoneOffset(offset));
+    }
+
     /// Expires pending requests sent strictly before `cutoff_ms` (Unix epoch milliseconds).
     pub fn expire_requests_before(&self, cutoff_ms: i64) {
         let (reply_tx, reply_rx) = mpsc::channel();
@@ -383,6 +389,9 @@ impl RuntimeActor {
                     let result = self.apply_output(out);
                     let _ = reply.send(result);
                 }
+                ActorMessage::SetTimezoneOffset(offset) => {
+                    self.protocol.set_timezone_offset(offset);
+                }
                 ActorMessage::ExpireRequests { cutoff_ms, reply } => {
                     let out = self.protocol.expire_requests(cutoff_ms);
                     let _ = self.apply_output(out);
@@ -400,8 +409,7 @@ impl RuntimeActor {
                     if generation != self.generation || self.stopping {
                         continue;
                     }
-                    let out = self.protocol.handle_line(&line, now_unix_millis());
-                    let _ = self.apply_output(out);
+                    self.handle_incoming_line(&line);
                 }
                 ActorMessage::TransportFinished { generation } => {
                     if generation != self.generation || self.stopping {
@@ -430,6 +438,16 @@ impl RuntimeActor {
             }
         }
         self.shutdown_active_session();
+    }
+
+    fn handle_incoming_line(&mut self, line: &str) {
+        let was_initialized = self.protocol.is_initialized();
+        let out = self.protocol.handle_line(line, now_unix_millis());
+        if !was_initialized && self.protocol.is_initialized() {
+            self.restart_index = 0;
+            self.restart_attempts.store(0, Ordering::Release);
+        }
+        let _ = self.apply_output(out);
     }
 
     fn start_session(&mut self) -> Result<(), RuntimeError> {
@@ -539,31 +557,25 @@ impl RuntimeActor {
     }
 }
 
-fn read_stdout_loop(stdout: ChildStdout, generation: u64, tx: &mpsc::Sender<ActorMessage>) {
-    let mut reader = BufReader::new(stdout);
-    let mut raw = Vec::new();
+fn read_stdout_loop(mut stdout: ChildStdout, generation: u64, tx: &mpsc::Sender<ActorMessage>) {
+    let mut buffer = LineBuffer::new();
+    let mut chunk = [0; 8192];
     loop {
-        raw.clear();
-        match reader.read_until(b'\n', &mut raw) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {
-                if raw.len() > MAX_LINE_BYTES {
-                    break;
-                }
-                if raw.last() == Some(&b'\n') {
-                    raw.pop();
-                }
-                if raw.last() == Some(&b'\r') {
-                    raw.pop();
-                }
-                if let Ok(line) = String::from_utf8(raw.clone())
-                    && !line.is_empty()
-                    && tx
-                        .send(ActorMessage::IncomingLine { generation, line })
-                        .is_err()
-                {
-                    return;
-                }
+        let bytes_read = match stdout.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(bytes_read) => bytes_read,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        };
+        let Ok(lines) = buffer.append(&chunk[..bytes_read]) else {
+            break;
+        };
+        for line in lines {
+            if tx
+                .send(ActorMessage::IncomingLine { generation, line })
+                .is_err()
+            {
+                return;
             }
         }
     }

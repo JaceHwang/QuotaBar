@@ -332,7 +332,34 @@ pub fn startup_enabled() -> bool {
     };
     // SAFETY: Closing key opened above.
     unsafe { RegCloseKey(hkey) };
-    query == 0 && reg_type == REG_SZ && data_len > 0
+    query == 0 && reg_type == REG_SZ && data_len > 0 && startup_approved()
+}
+
+fn startup_approved() -> bool {
+    let key = to_wide(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run");
+    let name = to_wide(RUN_REGISTRY_VALUE);
+    let mut hkey = null_mut();
+    // SAFETY: Open the current user's StartupApproved Run key for querying.
+    if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, key.as_ptr(), 0, KEY_READ, &raw mut hkey) } != 0 {
+        return true;
+    }
+    let mut data = [0u8; 12];
+    let mut size = 12;
+    let mut kind = 0;
+    // SAFETY: The output buffer and length are writable and describe the same capacity.
+    let result = unsafe {
+        RegQueryValueExW(
+            hkey,
+            name.as_ptr(),
+            null_mut(),
+            &raw mut kind,
+            data.as_mut_ptr(),
+            &raw mut size,
+        )
+    };
+    // SAFETY: Close the key opened by RegOpenKeyExW.
+    unsafe { RegCloseKey(hkey) };
+    result != 0 || kind != 3 || size < 4 || data[0] & 1 == 0
 }
 
 /// Sets or removes `QuotaBar`'s `HKCU\...\Run` login autostart entry.
