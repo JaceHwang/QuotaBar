@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use quotabar_model::{
     AllowanceSnapshot, CodexDisplayLanguage, Point, QuotaColorComponents, QuotaColorScale,
     QuotaDetailContent, QuotaDetailFormatter, QuotaLocalization, QuotaResetCountdownFormatter,
-    RefreshPhase, TimeZoneOffset, TokenUsageSnapshot, UtcTimestamp,
+    RefreshPhase, TimeZoneOffset, TokenUsageSnapshot, UtcTimestamp, WorkArea,
 };
 use quotabar_policy::{
     ExperienceNotification, ExperienceNotificationKind, MessageCenterKey, NotificationCategory,
@@ -813,7 +813,7 @@ pub fn build_floating_rows(
     let mut rows = Vec::with_capacity(2);
     for window in std::iter::once(&quota.primary).chain(quota.secondary.iter()) {
         let rem = window.remaining_percent;
-        let reset = QuotaResetCountdownFormatter::format(window.resets_at, now, language);
+        let reset = QuotaResetCountdownFormatter::format(now, window.resets_at, language);
         rows.push(FloatingQuotaRow {
             period_label: period_short_label(window.window_duration_mins, copy),
             percent_text: format!("{rem}%"),
@@ -903,4 +903,53 @@ pub fn truncate_tooltip(text: &str, max_chars: usize) -> String {
 pub fn format_hms(timestamp: UtcTimestamp, tz: TimeZoneOffset) -> String {
     let dt = timestamp.to_civil(tz);
     format!("{:02}:{:02}:{:02}", dt.hour, dt.minute, dt.second)
+}
+
+/// Safely clamps `desired` into `[min_width, max_width]` without panicking when
+/// narrow windows or high-DPI scaling cause `min_width > max_width`.
+#[must_use]
+pub fn clamped_span(desired: i32, min_width: i32, max_width: i32) -> i32 {
+    let upper = max_width.max(1);
+    let lower = min_width.clamp(1, upper);
+    desired.clamp(lower, upper)
+}
+
+/// Computes DPI-scaled, work-area-fitted physical pixel bounds `(x, y, w, h)` for a
+/// resizable top-level window given its target logical size in DIPs.
+#[must_use]
+#[allow(clippy::cast_possible_truncation)]
+pub fn scaled_top_level_bounds(
+    work: WorkArea,
+    logical_w: f64,
+    logical_h: f64,
+    scale: f64,
+) -> (i32, i32, i32, i32) {
+    let safe_scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    let margin = (24.0 * safe_scale).round().max(0.0);
+    let work_w = if work.width.is_finite() {
+        work.width.max(1.0)
+    } else {
+        1920.0
+    };
+    let work_h = if work.height.is_finite() {
+        work.height.max(1.0)
+    } else {
+        1040.0
+    };
+    let max_w = (work_w - margin * 2.0).max(work_w.min(320.0));
+    let max_h = (work_h - margin * 2.0).max(work_h.min(240.0));
+    let w = (logical_w * safe_scale).round().clamp(1.0, max_w);
+    let h = (logical_h * safe_scale).round().clamp(1.0, max_h);
+    let x = work.x + ((work_w - w) * 0.5).max(0.0);
+    let y = work.y + ((work_h - h) * 0.5).max(0.0);
+    (
+        x.round() as i32,
+        y.round() as i32,
+        w.round() as i32,
+        h.round() as i32,
+    )
 }

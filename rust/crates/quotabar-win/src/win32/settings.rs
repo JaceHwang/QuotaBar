@@ -18,7 +18,7 @@ use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
 use std::sync::mpsc;
 
-use quotabar_model::{CodexDisplayLanguage, QuotaLocalization, product_links};
+use quotabar_model::{CodexDisplayLanguage, Point, QuotaLocalization, product_links};
 use quotabar_policy::{
     NotificationCategory, NotificationChannel, NotificationPolicyPreferences, QuotaMood,
 };
@@ -47,11 +47,13 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use crate::assets;
 use crate::theme::{TactileButtonState, TactileButtonVariant, UiTheme, readable_quota_accent};
 use crate::updates::UpdateOperationPhase;
-use crate::view_model::{AppCommand, RgbColor, SettingsPage, SettingsRenderState};
+use crate::view_model::{
+    AppCommand, RgbColor, SettingsPage, SettingsRenderState, clamped_span, scaled_top_level_bounds,
+};
 use crate::win32::dib::LayeredSurface;
 use crate::win32::platform::{
     apply_dark_titlebar, create_ui_font, create_ui_font_for_lang, current_hinstance,
-    dpi_scale_for_window, from_wide_slice, load_app_icon, to_wide,
+    dpi_scale_for_window, from_wide_slice, load_app_icon, to_wide, work_area_for_point,
 };
 use crate::win32::widgets::{
     UiRect, draw_account_circle_icon, draw_bark_bell_icon, draw_bark_phone_illustration, draw_card,
@@ -270,7 +272,15 @@ impl SettingsWindow {
             )
         };
 
-        let edit_font = create_ui_font(15, false, false);
+        let scale = dpi_scale_for_window(hwnd);
+        if !hwnd.is_null() {
+            let (x, y, w, h) =
+                scaled_top_level_bounds(work_area_for_point(Point::ZERO), 1100.0, 780.0, scale);
+            // SAFETY: Sizing the newly created Settings window for monitor DPI.
+            let _ = unsafe { MoveWindow(hwnd, x, y, w, h, 0) };
+        }
+
+        let edit_font = create_ui_font((15.0 * scale).round() as i32, false, false);
         let edit_bg_color = RgbColor::new(255, 255, 255);
         // SAFETY: Creating background brush for borderless child EDIT controls.
         let edit_bg_brush = unsafe { CreateSolidBrush(edit_bg_color.to_colorref()) };
@@ -3323,10 +3333,14 @@ fn paint_about_page(
         ),
     ];
     let col_gap = s(12.0);
-    let col_w = (iw - col_gap * 2) / 3;
+    let col_w = ((iw - col_gap * 2) / 3).max(1);
     for (idx, (title, sub, hit)) in links.into_iter().enumerate() {
         let lx = ix + (idx as i32) * (col_w + col_gap);
-        let bw = (surface.measure_text_width(title, fonts.btn) + s(28.0)).clamp(s(108.0), col_w);
+        let bw = clamped_span(
+            surface.measure_text_width(title, fonts.btn) + s(28.0),
+            s(108.0),
+            col_w,
+        );
         let r = UiRect::new(lx, ly, bw, s(34.0));
         draw_tactile_button(
             surface,
@@ -3343,7 +3357,7 @@ fn paint_about_page(
             sub,
             lx + s(2.0),
             ly + s(38.0),
-            col_w - s(4.0),
+            (col_w - s(4.0)).max(1),
             s(20.0),
             fonts.small,
             theme.muted,

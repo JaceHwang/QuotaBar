@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use quotabar_model::{
     AccountIdentity, AllowanceSnapshot, CodexDisplayLanguage, Point, QuotaLocalization,
-    QuotaWindowSnapshot, RefreshPhase, TimeZoneOffset, UtcTimestamp,
+    QuotaWindowSnapshot, RefreshPhase, TimeZoneOffset, UtcTimestamp, WorkArea,
 };
 use quotabar_policy::{
     BarkResponse, MessageCenterKey, MessageCenterRecord, NotificationCategory, NotificationChannel,
@@ -35,7 +35,10 @@ use quotabar_win::paths::{
     WindowsAppPaths,
 };
 use quotabar_win::secrets::{BarkSecretState, BarkSecretStore, InMemoryBarkSecretStore};
-use quotabar_win::view_model::{AppCommand, RgbColor, SettingsPage, ShellEffect};
+use quotabar_win::view_model::{
+    AppCommand, RgbColor, SettingsPage, ShellEffect, build_floating_rows, clamped_span,
+    scaled_top_level_bounds,
+};
 use quotabar_win::{SHELL_NAME, bark_credential_target, wired_contract_summary};
 
 struct TempDir {
@@ -612,6 +615,54 @@ fn installed_version_resolution_handles_release_and_candidate_provenance() {
     assert!(!resolved.is_development_candidate);
     let copy = QuotaLocalization::new(CodexDisplayLanguage::SimplifiedChinese);
     assert_eq!(resolved.display_version(&copy), "1.7.0-beta.1 (内测版)");
+}
+
+#[test]
+fn build_floating_rows_formats_future_reset_countdowns() {
+    let now = UtcTimestamp::from_secs(1_760_000_000);
+    let quota = sample_quota(30.0, 44.0, now);
+    let zh = QuotaLocalization::new(CodexDisplayLanguage::SimplifiedChinese);
+    let rows_zh = build_floating_rows(&quota, now, CodexDisplayLanguage::SimplifiedChinese, &zh);
+    assert_eq!(rows_zh.len(), 2);
+    assert_eq!(rows_zh[0].reset_text, "· 0天2小时");
+    assert_eq!(rows_zh[1].reset_text, "· 3天0小时");
+
+    let en = QuotaLocalization::new(CodexDisplayLanguage::English);
+    let rows_en = build_floating_rows(&quota, now, CodexDisplayLanguage::English, &en);
+    assert_eq!(rows_en[0].reset_text, "· 0d 2h");
+    assert_eq!(rows_en[1].reset_text, "· 3d 0h");
+}
+
+#[test]
+fn clamped_span_never_panics_when_min_exceeds_max() {
+    assert_eq!(clamped_span(240, 216, 173), 173);
+    assert_eq!(clamped_span(120, 216, 173), 173);
+    assert_eq!(clamped_span(50, 216, 0), 1);
+    assert_eq!(clamped_span(50, 216, -12), 1);
+    assert_eq!(clamped_span(140, 108, 300), 140);
+    assert_eq!(clamped_span(80, 108, 300), 108);
+    assert_eq!(clamped_span(400, 108, 300), 300);
+}
+
+#[test]
+fn scaled_top_level_bounds_scales_for_hidpi_and_fits_work_area() {
+    // 100% DPI desktop (1920x1040): keeps 1100x780 and centers it.
+    let (x1, y1, w1, h1) =
+        scaled_top_level_bounds(WorkArea::new(0.0, 0.0, 1920.0, 1040.0), 1100.0, 780.0, 1.0);
+    assert_eq!((w1, h1), (1100, 780));
+    assert_eq!((x1, y1), (410, 130));
+
+    // 200% DPI desktop (3000x1904): scales 1100x780 to 2200x1560 and centers it.
+    let (x2, y2, w2, h2) =
+        scaled_top_level_bounds(WorkArea::new(0.0, 0.0, 3000.0, 1904.0), 1100.0, 780.0, 2.0);
+    assert_eq!((w2, h2), (2200, 1560));
+    assert_eq!((x2, y2), (400, 172));
+
+    // Compact 150% DPI display (1920x1008): height clamps inside work-area margin.
+    let (x3, y3, w3, h3) =
+        scaled_top_level_bounds(WorkArea::new(0.0, 0.0, 1920.0, 1008.0), 1100.0, 780.0, 1.5);
+    assert_eq!((w3, h3), (1650, 936));
+    assert_eq!((x3, y3), (135, 36));
 }
 
 #[cfg(windows)]

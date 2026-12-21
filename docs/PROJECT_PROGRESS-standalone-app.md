@@ -1,5 +1,17 @@
 # 独立额度应用开发进度
 
+### 2026-12-21 Windows 11 实机验收与 200% DPI / 浮窗倒计时修复
+
+基线为 Stage 4 PR #114 合入提交 `5e8136f`，开发分支为 `codex/fix/win-hidpi-settings-clamp`（PR #112）。在 Windows 11 25H2 Build `26200.9168` x64、单屏 `3000×2000` **200% DPI（192 DPI）** 物理机实机验收中发现并修复三项缺陷：
+
+- **200% DPI 窗口默认尺寸与布局裁切修复**：在 `quotabar-win::view_model` 新增跨平台纯函数 `scaled_top_level_bounds`，将 `SettingsWindow::new`（逻辑 `1100×780`）与 `MessagesWindow::new`（逻辑 `900×600`）按显示器 DPI 缩放并适配工作区居中（200% DPI 下实测默认 `2200×1560` / `1800×1200`），同步按 DPI 缩放设置页子 `EDIT` 控件字体。
+- **高 DPI / 窄宽 `.clamp()` panic 修复**：新增 `clamped_span` 防御 `min > max` panic，修复 `settings.rs:3329`（「关于应用」在 200% DPI 默认尺寸下 `min=216 > max=173` 触发 `0xc0000409` 必现闪退）、`widgets.rs`（滚动条滑块）与 `bubble.rs`（分类徽标）。
+- **浮窗倒计时参数顺序修复**：修复 `view_model.rs` `build_floating_rows` 调用 `QuotaResetCountdownFormatter::format(now, window.resets_at, language)` 参数传反导致全语言浮窗倒计时恒显 `· <1m` 的问题，并补充 100%/150%/200% DPI、窄宽 clamp 与中英文浮窗倒计时单元测试。
+- **物理 Windows 11 实机复测证据**：
+  - 候选包来源：CI Run `50829495974`（源码提交 `571c690d7aefb3fa56c8ce9dea6ee074918de744`），`QuotaBar-1.7.0-windows-x64-candidate.zip` SHA-256 `0c002ac3584af9db627b3bb6caeb977fd7805db21050985d8faa03fd3fe2a08a`（含 `1,024 B` `QuotaBar.dll` 兼容桩）。
+  - 覆盖安装、开始菜单快捷方式重开、账号与偏好保留、`standalone-state.txt`（`mode=standalone phase=Ready has_quota=true`）、正常退出清理内嵌 `codex.exe`、`rollback` / `uninstall` / 重装均通过；200% DPI 下设置默认 `2200×1560`（消息中心 `1800×1200`）5 页无裁切重叠，「关于应用」直接打开与缩窄至 `900×700` 均零闪退；浮窗正确显示真实剩余时间（如 `0天1小时` / `6天10小时`）且透明文字清晰。
+  - 未覆盖环境项：多屏 / 负坐标 / 拔插、100%/125%/150% DPI 动态切换、休眠唤醒与断网恢复；物理 macOS 端验证待同源提交确认。
+
 ### 2026-12-21 Stage 4（P3）— 官网、文档、社区模板与工程配置全面同步
 
 基线为 Stage 3 PR #113 合入提交 `e2b8d824c5b4ca343f408e0eef7617ca7cf7859f`（脉络衔接：Phase 4 PR #100 完成 Windows 原生 Rust/Win32 重写与 `.NET` 下线；PR #103 `e0e1831` 对齐 Win32 视觉与 WPF/macOS 设计；PR #106 `7212839` 精修悬浮条关闭按钮与详情手型光标；PR #109 `fc8f55a` 将 `v2.0.0-beta.3` Rust 重构基线提升为 `main` 稳定发布准备；Stage 1 PR #110、Stage 2 PR #111、Stage 3 PR #113 依次完成 `v1.7.0` 跨代升级桩、运行时自愈与双端界面修复、包体瘦身与消息中心对齐）。开发分支为 `codex/docs/v2-rust-architecture-sync`，不修改 `version.txt` 或产品版本号，保留 `v1.7.0` 公开回退下载链接直至 `v2.0.0` 正式发版。
