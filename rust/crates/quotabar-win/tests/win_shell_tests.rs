@@ -619,7 +619,7 @@ fn installed_version_resolution_handles_release_and_candidate_provenance() {
 
 #[test]
 fn build_floating_rows_formats_future_reset_countdowns() {
-    let now = UtcTimestamp::from_secs(1_760_000_000.0);
+    let now = UtcTimestamp::from_secs(1_760_000_000);
     let quota = sample_quota(30.0, 44.0, now);
     let zh = QuotaLocalization::new(CodexDisplayLanguage::SimplifiedChinese);
     let rows_zh = build_floating_rows(&quota, now, CodexDisplayLanguage::SimplifiedChinese, &zh);
