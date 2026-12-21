@@ -55,6 +55,7 @@ pub struct AppCoordinator {
     floating_hovered: bool,
     floating_dragging: bool,
     celebrating: bool,
+    celebrating_until_ms: Option<i64>,
     menu_open: bool,
     sleeping: bool,
     screen_locked: bool,
@@ -142,6 +143,7 @@ impl AppCoordinator {
             floating_hovered: false,
             floating_dragging: false,
             celebrating: false,
+            celebrating_until_ms: None,
             menu_open: false,
             sleeping: false,
             screen_locked: false,
@@ -245,6 +247,14 @@ impl AppCoordinator {
         }
         let mut effects = Vec::new();
 
+        if self
+            .celebrating_until_ms
+            .is_some_and(|until| now.as_millis() >= until)
+        {
+            self.celebrating = false;
+            self.celebrating_until_ms = None;
+        }
+
         if !self.sleeping && self.refresh_state.should_refresh(now) {
             effects.push(ShellEffect::RuntimeRefresh);
         }
@@ -287,11 +297,11 @@ impl AppCoordinator {
             let notif_effects = self
                 .notifications
                 .enqueue_update_reminder(&version, title, body, generation, now);
-            self.translate_notification_effects(notif_effects, &mut effects);
+            self.translate_notification_effects(notif_effects, now, &mut effects);
         }
 
         let tick_effects = self.notifications.tick(now);
-        self.translate_notification_effects(tick_effects, &mut effects);
+        self.translate_notification_effects(tick_effects, now, &mut effects);
 
         if should_quit {
             effects.extend(self.handle_command(AppCommand::Quit, now));
@@ -335,7 +345,7 @@ impl AppCoordinator {
                     self.tz,
                     now,
                 );
-                self.translate_notification_effects(notif_effects, &mut effects);
+                self.translate_notification_effects(notif_effects, now, &mut effects);
             }
             RuntimeEvent::Quota { snapshot } => {
                 self.snapshot = Some(snapshot);
@@ -355,7 +365,7 @@ impl AppCoordinator {
                 self.snapshot = None;
                 self.tokens = None;
                 self.identity = None;
-                self.translate_notification_effects(notif_effects, &mut effects);
+                self.translate_notification_effects(notif_effects, now, &mut effects);
                 effects.push(ShellEffect::RefreshSettings);
             }
             RuntimeEvent::LoggedOut => {
@@ -376,7 +386,7 @@ impl AppCoordinator {
                 self.refresh_state.receive_error(&method, &message, now);
                 if self.refresh_state.phase() != RefreshPhase::Ready {
                     let notif_effects = self.notifications.reset_baseline(true);
-                    self.translate_notification_effects(notif_effects, &mut effects);
+                    self.translate_notification_effects(notif_effects, now, &mut effects);
                 }
                 if method == "account/login/start" {
                     self.refresh_state.login_completed(false);
@@ -405,6 +415,16 @@ impl AppCoordinator {
         let mut effects = Vec::new();
 
         match command {
+            AppCommand::ToggleSettingsDetail(fallback_anchor) => {
+                let anchor = self.tray_anchor.unwrap_or(fallback_anchor);
+                return self.handle_command(
+                    AppCommand::ToggleTrayDetail {
+                        cursor: anchor,
+                        work_area_bottom: anchor.y,
+                    },
+                    now,
+                );
+            }
             AppCommand::ToggleTrayDetail {
                 cursor,
                 work_area_bottom,
@@ -480,9 +500,18 @@ impl AppCoordinator {
                 self.save_preferences(next, now, &mut effects);
             }
             AppCommand::SetLaunchAtLogin(enabled) => {
-                self.launch_at_login = enabled;
                 effects.push(ShellEffect::SetStartupRegistry(enabled));
+            }
+            AppCommand::StartupRegistryResult { enabled, succeeded } => {
+                self.launch_at_login = enabled;
                 effects.push(ShellEffect::RefreshSettings);
+                if !succeeded {
+                    effects.push(ShellEffect::ShowAlert(self.localization().text(
+                        "Could not change startup status. Check Windows Startup Apps settings.",
+                        "无法更改启动状态，请检查 Windows 启动应用设置。",
+                        "無法變更啟動狀態，請檢查 Windows 啟動應用程式設定。",
+                    ).to_owned()));
+                }
             }
             AppCommand::SetTheme(theme) => {
                 let mut next = self.preferences.clone();
@@ -514,6 +543,7 @@ impl AppCoordinator {
             AppCommand::PreviewCelebration => {
                 if self.preferences.floating_enabled {
                     self.celebrating = true;
+                    self.celebrating_until_ms = Some(now.as_millis().saturating_add(2_000));
                 }
                 let copy = self.localization();
                 let (_, notif_effects) = self.notifications.preview_bubble(
@@ -527,7 +557,7 @@ impl AppCoordinator {
                     .to_owned(),
                     now,
                 );
-                self.translate_notification_effects(notif_effects, &mut effects);
+                self.translate_notification_effects(notif_effects, now, &mut effects);
             }
             AppCommand::FloatingHover(inside) => {
                 self.floating_hovered = inside;
@@ -563,7 +593,7 @@ impl AppCoordinator {
                 self.floating_dragging = true;
                 self.celebrating = false;
                 let notif_effects = self.notifications.update_environment(false, now);
-                self.translate_notification_effects(notif_effects, &mut effects);
+                self.translate_notification_effects(notif_effects, now, &mut effects);
             }
             AppCommand::FloatingDragEnd(pos) => {
                 self.floating_dragging = false;
@@ -580,7 +610,7 @@ impl AppCoordinator {
                     self.tray_locked = false;
                     self.detail_from_floating = false;
                     let notif_effects = self.notifications.update_environment(false, now);
-                    self.translate_notification_effects(notif_effects, &mut effects);
+                    self.translate_notification_effects(notif_effects, now, &mut effects);
                 } else {
                     self.interaction.dismiss_for_context_menu();
                     if !self.floating_hovered {
@@ -619,11 +649,14 @@ impl AppCoordinator {
                         .update_pointer_inside(inside_floating_or_detail);
                 }
             }
+            AppCommand::BubbleInteractionChanged(interacting) => {
+                self.notifications.set_interacting(interacting, now);
+            }
             AppCommand::BubbleAction { id, token } => {
                 let (kind, notif_effects) =
                     self.notifications
                         .activate_bubble(&id, token.as_deref(), now);
-                self.translate_notification_effects(notif_effects, &mut effects);
+                self.translate_notification_effects(notif_effects, now, &mut effects);
                 match kind {
                     Some(quotabar_policy::ExperienceNotificationKind::Update) => {
                         self.updates.start_install();
@@ -648,7 +681,7 @@ impl AppCoordinator {
                 let notif_effects =
                     self.notifications
                         .acknowledge_bubble(&id, token.as_deref(), now);
-                self.translate_notification_effects(notif_effects, &mut effects);
+                self.translate_notification_effects(notif_effects, now, &mut effects);
                 effects.push(ShellEffect::RefreshMessages);
             }
             AppCommand::SystemBalloonClicked(id) => {
@@ -670,7 +703,7 @@ impl AppCoordinator {
             }
             AppCommand::SystemBalloonClosed => {
                 let notif_effects = self.notifications.system_balloon_closed(now);
-                self.translate_notification_effects(notif_effects, &mut effects);
+                self.translate_notification_effects(notif_effects, now, &mut effects);
             }
             AppCommand::SetNotificationChannel { channel, enabled } => {
                 let (_, notif_effects) = self.notifications.set_channel_enabled(
@@ -683,7 +716,7 @@ impl AppCoordinator {
                     self.preferences.bark = self.notifications.bark.preferences().clone();
                     let _ = self.pref_store.save(&self.preferences);
                 }
-                self.translate_notification_effects(notif_effects, &mut effects);
+                self.translate_notification_effects(notif_effects, now, &mut effects);
                 effects.push(ShellEffect::RefreshSettings);
             }
             AppCommand::ToggleNotificationRule { category, channel } => {
@@ -707,7 +740,7 @@ impl AppCoordinator {
                         self.preferences.experience,
                         now,
                     );
-                    self.translate_notification_effects(notif_effects, &mut effects);
+                    self.translate_notification_effects(notif_effects, now, &mut effects);
                 }
                 effects.push(ShellEffect::RefreshSettings);
             }
@@ -720,7 +753,7 @@ impl AppCoordinator {
                         self.preferences.experience,
                         now,
                     );
-                    self.translate_notification_effects(notif_effects, &mut effects);
+                    self.translate_notification_effects(notif_effects, now, &mut effects);
                 }
                 effects.push(ShellEffect::RefreshSettings);
             }
@@ -730,7 +763,7 @@ impl AppCoordinator {
                 let (_, notif_effects) =
                     self.notifications
                         .configure_policy(policy, self.preferences.experience, now);
-                self.translate_notification_effects(notif_effects, &mut effects);
+                self.translate_notification_effects(notif_effects, now, &mut effects);
                 effects.push(ShellEffect::RefreshSettings);
             }
             AppCommand::SetBankHours(values) => {
@@ -739,7 +772,7 @@ impl AppCoordinator {
                 let (_, notif_effects) =
                     self.notifications
                         .configure_policy(policy, self.preferences.experience, now);
-                self.translate_notification_effects(notif_effects, &mut effects);
+                self.translate_notification_effects(notif_effects, now, &mut effects);
                 effects.push(ShellEffect::RefreshSettings);
             }
             AppCommand::ToggleBubblePause => {
@@ -755,7 +788,7 @@ impl AppCoordinator {
                 let (_, notif_effects) =
                     self.notifications
                         .configure_policy(policy, self.preferences.experience, now);
-                self.translate_notification_effects(notif_effects, &mut effects);
+                self.translate_notification_effects(notif_effects, now, &mut effects);
                 effects.push(ShellEffect::RefreshSettings);
             }
             AppCommand::PreviewBubble => {
@@ -771,7 +804,7 @@ impl AppCoordinator {
                     .to_owned(),
                     now,
                 );
-                self.translate_notification_effects(notif_effects, &mut effects);
+                self.translate_notification_effects(notif_effects, now, &mut effects);
             }
             AppCommand::SendTestNotification => {
                 let copy = self.localization();
@@ -789,7 +822,7 @@ impl AppCoordinator {
                 let notif_effects = self
                     .notifications
                     .send_test_notification(&title, &body, now);
-                self.translate_notification_effects(notif_effects, &mut effects);
+                self.translate_notification_effects(notif_effects, now, &mut effects);
                 effects.push(ShellEffect::RefreshSettings);
             }
             AppCommand::RetryNotificationPolicy => {
@@ -814,7 +847,7 @@ impl AppCoordinator {
                         self.preferences.experience,
                         now,
                     );
-                    self.translate_notification_effects(notif_effects, &mut effects);
+                    self.translate_notification_effects(notif_effects, now, &mut effects);
                 }
                 self.preferences.bark = self.notifications.bark.preferences().clone();
                 let _ = self.pref_store.save(&self.preferences);
@@ -866,14 +899,14 @@ impl AppCoordinator {
             AppCommand::SnoozeUpdate => {
                 if let Some(ver) = self.updates.snooze(now) {
                     let notif_effects = self.notifications.cancel_message(&format!("update-{ver}"));
-                    self.translate_notification_effects(notif_effects, &mut effects);
+                    self.translate_notification_effects(notif_effects, now, &mut effects);
                 }
                 effects.push(ShellEffect::RefreshSettings);
             }
             AppCommand::SkipUpdate => {
                 if let Some(ver) = self.updates.skip() {
                     let notif_effects = self.notifications.cancel_message(&format!("update-{ver}"));
-                    self.translate_notification_effects(notif_effects, &mut effects);
+                    self.translate_notification_effects(notif_effects, now, &mut effects);
                 }
                 effects.push(ShellEffect::RefreshSettings);
             }
@@ -894,7 +927,7 @@ impl AppCoordinator {
                 });
                 if let Some(ver) = cancelled_ver {
                     let notif_effects = self.notifications.cancel_message(&format!("update-{ver}"));
-                    self.translate_notification_effects(notif_effects, &mut effects);
+                    self.translate_notification_effects(notif_effects, now, &mut effects);
                 }
                 if self.preferences.automatic_updates {
                     self.updates.check(false, true, now);
@@ -903,12 +936,12 @@ impl AppCoordinator {
             }
             AppCommand::MarkMessageRead(key) => {
                 let (_, notif_effects) = self.notifications.mark_message_read(&key, now);
-                self.translate_notification_effects(notif_effects, &mut effects);
+                self.translate_notification_effects(notif_effects, now, &mut effects);
                 effects.push(ShellEffect::RefreshMessages);
             }
             AppCommand::MarkAllMessagesRead => {
                 let (_, notif_effects) = self.notifications.mark_all_messages_read(now);
-                self.translate_notification_effects(notif_effects, &mut effects);
+                self.translate_notification_effects(notif_effects, now, &mut effects);
                 effects.push(ShellEffect::RefreshMessages);
             }
             AppCommand::DeleteMessage(key) => {
@@ -931,7 +964,7 @@ impl AppCoordinator {
                     .find(|r| r.key == key)
                     .is_some_and(|r| r.category == NotificationCategory::UpdateAvailable);
                 let (_, notif_effects) = self.notifications.mark_message_read(&key, now);
-                self.translate_notification_effects(notif_effects, &mut effects);
+                self.translate_notification_effects(notif_effects, now, &mut effects);
                 if is_update {
                     self.selected_settings_page = SettingsPage::About;
                     effects.push(ShellEffect::OpenSettings(SettingsPage::About));
@@ -962,7 +995,7 @@ impl AppCoordinator {
                 self.snapshot = None;
                 self.tokens = None;
                 self.identity = None;
-                self.translate_notification_effects(notif_effects, &mut effects);
+                self.translate_notification_effects(notif_effects, now, &mut effects);
                 effects.push(ShellEffect::RuntimeReload);
                 effects.push(ShellEffect::RefreshSettings);
             }
@@ -974,7 +1007,7 @@ impl AppCoordinator {
                 if suspended {
                     let mut notif_effects = self.notifications.reset_baseline(true);
                     notif_effects.extend(self.notifications.update_environment(false, now));
-                    self.translate_notification_effects(notif_effects, &mut effects);
+                    self.translate_notification_effects(notif_effects, now, &mut effects);
                 } else {
                     effects.push(ShellEffect::RuntimeRefresh);
                     self.updates
@@ -985,7 +1018,7 @@ impl AppCoordinator {
                 self.screen_locked = locked;
                 if locked {
                     let notif_effects = self.notifications.update_environment(false, now);
-                    self.translate_notification_effects(notif_effects, &mut effects);
+                    self.translate_notification_effects(notif_effects, now, &mut effects);
                 }
             }
             AppCommand::SystemEnvironmentChanged { system_dark } => {
@@ -1235,8 +1268,7 @@ impl AppCoordinator {
         let notif_effects = self
             .notifications
             .configure_preferences(self.preferences.notifications, self.preferences.experience);
-        self.translate_notification_effects(notif_effects, effects);
-        let _ = now;
+        self.translate_notification_effects(notif_effects, now, effects);
     }
 
     fn is_detail_visible(&self) -> bool {
@@ -1279,7 +1311,7 @@ impl AppCoordinator {
         let env_effects = self
             .notifications
             .update_environment(can_present_bubble, now);
-        self.translate_notification_effects(env_effects, effects);
+        self.translate_notification_effects(env_effects, now, effects);
 
         let diagnostic = format_standalone_diagnostic(
             self.pid,
@@ -1511,6 +1543,7 @@ impl AppCoordinator {
     fn translate_notification_effects(
         &mut self,
         notif_effects: Vec<NotificationEffect>,
+        now: UtcTimestamp,
         out: &mut Vec<ShellEffect>,
     ) {
         let copy = self.localization();
@@ -1528,6 +1561,7 @@ impl AppCoordinator {
                 }
                 NotificationEffect::Celebrate => {
                     self.celebrating = true;
+                    self.celebrating_until_ms = Some(now.as_millis().saturating_add(2_000));
                 }
                 NotificationEffect::CancelCelebration => {
                     self.celebrating = false;

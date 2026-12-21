@@ -255,3 +255,71 @@ extension UpdateDownloadTests {
         XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path), "A completed digest mismatch cannot remain a resumable prefix")
     }
 }
+
+extension UpdateDownloadTests {
+    func testRustDownloadStreamsProgressAndCancelsStalledRead() async throws {
+        let server = Process()
+        let output = Pipe()
+        server.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        server.arguments = ["python3", "-u", "-c", """
+            import http.server, time
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def do_GET(self):
+                    self.send_response(200)
+                    self.send_header('Content-Length', '196608')
+                    self.end_headers()
+                    for _ in range(3):
+                        self.wfile.write(bytes([7]) * 65536)
+                        self.wfile.flush()
+                        if self.path == '/stall':
+                            time.sleep(5)
+                        else:
+                            time.sleep(0.05)
+            server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+            print(server.server_port, flush=True)
+            server.serve_forever()
+            """]
+        server.standardOutput = output
+        try server.run()
+        defer { server.terminate(); server.waitUntilExit() }
+        let port = try XCTUnwrap(Int(String(decoding: output.fileHandleForReading.availableData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)))
+        let body = RangeHTTPProtocol.body
+        let digest = SHA256.hash(data: body).map { String(format: "%02x", $0) }.joined()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let transport = UpdateHTTPTransport()
+        func asset(_ path: String) -> UpdateAsset {
+            UpdateAsset(name: "test.dmg", url: URL(string: "http://127.0.0.1:\(port)/\(path)")!, size: Int64(body.count), sha256: digest)
+        }
+
+        let (progress, reports) = AsyncStream<Int64>.makeStream()
+        let completed = root.appendingPathComponent("complete")
+        try await transport.downloadUsingRust(asset("complete"), to: completed, allowInsecureLoopback: true) { reports.yield($0) }
+        reports.finish()
+        var values: [Int64] = []
+        for await value in progress { values.append(value) }
+        XCTAssertGreaterThanOrEqual(Set(values.filter { $0 > 0 }).count, 2)
+        XCTAssertEqual(values, values.sorted())
+        XCTAssertEqual(try Data(contentsOf: completed), body)
+
+        let (stallProgress, stallReports) = AsyncStream<Int64>.makeStream()
+        let partial = root.appendingPathComponent("partial")
+        let stalledAsset = asset("stall")
+        let task = Task {
+            defer { stallReports.finish() }
+            try await transport.downloadUsingRust(stalledAsset, to: partial, allowInsecureLoopback: true) { stallReports.yield($0) }
+        }
+        for await value in stallProgress where value > 0 { break }
+        try await Task.sleep(for: .milliseconds(100))
+        let start = ContinuousClock.now
+        task.cancel()
+        do {
+            try await task.value
+            XCTFail("Cancelled download completed")
+        } catch is CancellationError {
+            XCTAssertLessThan(start.duration(to: .now), .seconds(2))
+            XCTAssertEqual(try Data(contentsOf: partial).count, 65536)
+        }
+    }
+}

@@ -45,8 +45,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowLongPtrW, KillTimer, MB_ICONWARNING, MB_OK, MSG, MessageBoxW, PBT_APMRESUMEAUTOMATIC,
     PBT_APMSUSPEND, PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW,
     SetTimer, SetWindowLongPtrW, TranslateMessage, WM_DISPLAYCHANGE, WM_LBUTTONUP,
-    WM_POWERBROADCAST, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_TIMER, WM_WTSSESSION_CHANGE, WNDCLASSEXW,
-    WS_OVERLAPPED, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
+    WM_POWERBROADCAST, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_TIMECHANGE, WM_TIMER,
+    WM_WTSSESSION_CHANGE, WNDCLASSEXW, WS_OVERLAPPED, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 
 use crate::coordinator::AppCoordinator;
@@ -321,7 +321,16 @@ impl ControllerApp {
                 }
                 ShellEffect::SetStartupRegistry(enabled) => {
                     let exe = self.coordinator.paths().app_dir.join("QuotaBar.exe");
-                    let _ = set_startup(enabled, &exe);
+                    let changed = set_startup(enabled, &exe);
+                    let effective = startup_enabled();
+                    let effects = self.coordinator.handle_command(
+                        AppCommand::StartupRegistryResult {
+                            enabled: effective,
+                            succeeded: changed && effective == enabled,
+                        },
+                        now,
+                    );
+                    self.apply_effects(effects);
                 }
                 ShellEffect::OpenUrl(url) => {
                     open_url(&url);
@@ -689,6 +698,10 @@ unsafe extern "system" fn controller_wnd_proc(
         }
         WM_TIMER => {
             if wparam == TIMER_MAIN_ID {
+                if let Some(runtime) = &app.runtime {
+                    runtime.set_timezone_offset(local_timezone_offset());
+                    runtime.expire_requests_before(now.as_millis().saturating_sub(20_000));
+                }
                 app.drain_and_process();
                 let effects = app.coordinator.tick(now);
                 app.apply_effects(effects);
@@ -802,6 +815,12 @@ unsafe extern "system" fn controller_wnd_proc(
                     .coordinator
                     .handle_command(AppCommand::SessionLockChanged { locked: false }, now);
                 app.apply_effects(effects);
+            }
+            0
+        }
+        WM_TIMECHANGE => {
+            if let Some(runtime) = &app.runtime {
+                runtime.set_timezone_offset(local_timezone_offset());
             }
             0
         }

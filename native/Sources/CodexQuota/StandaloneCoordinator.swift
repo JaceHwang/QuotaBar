@@ -7,7 +7,10 @@ nonisolated(unsafe) private var standaloneSignalWriteFD: Int32 = -1
 /// Owns only the application's status item and official runtime; never discovers host windows.
 @MainActor
 final class StandaloneCoordinator: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    private let detail = QuotaDetailPanel()
+    private let detail = QuotaDetailPanel(
+        requestedHeight: (UserDefaults.standard.object(forKey: "standalone.detailHeight") as? Double)
+            .map { CGFloat($0) }
+    )
     private let notificationBubble = CharacterNotificationBubble()
     private let messagePanel = MessageCenterPanel()
     private var notificationDragging = false
@@ -106,6 +109,7 @@ final class StandaloneCoordinator: NSObject, NSApplicationDelegate, NSWindowDele
         }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem = item
+        detail.onHeightChanged = { UserDefaults.standard.set(Double($0), forKey: "standalone.detailHeight") }
         let mainMenu = NSMenu()
         let appItem = NSMenuItem(); let appMenu = NSMenu()
         let detailsItem = NSMenuItem(title: text("Quota details", "额度详情", "額度詳情"), action: #selector(statusDetailsClicked), keyEquivalent: "d")
@@ -329,10 +333,12 @@ final class StandaloneCoordinator: NSObject, NSApplicationDelegate, NSWindowDele
         }
     }
     private func render() {
-        if let menu = NSApp.mainMenu?.items.first?.submenu, menu.items.count == 3 {
+        if let menu = NSApp.mainMenu?.items.first?.submenu, menu.items.count == 5 {
             menu.items[0].title = text("Quota details", "额度详情", "額度詳情")
-            menu.items[1].title = text("Settings…", "设置…", "設定…")
-            menu.items[2].title = text("Quit QuotaBar", "退出 QuotaBar", "結束 QuotaBar")
+            menu.items[1].title = text("Messages", "消息提醒", "消息提醒")
+            menu.items[2].title = text("Settings…", "设置…", "設定…")
+            menu.items[3].title = text("Check for Updates…", "检查更新…", "檢查更新…")
+            menu.items[4].title = text("Quit QuotaBar", "退出 QuotaBar", "結束 QuotaBar")
         }
         switch defaults.string(forKey: "standalone.theme") {
         case "light": NSApp.appearance = NSAppearance(named: .aqua)
@@ -359,7 +365,7 @@ final class StandaloneCoordinator: NSObject, NSApplicationDelegate, NSWindowDele
         statusItem?.button?.setAccessibilityLabel(text("Codex remaining quota", "Codex 剩余额度", "Codex 剩餘額度") + "\n" + indicatorText)
         statusLabel?.stringValue = freshness + "\n" + updated + (startupNotice.map { "\n" + $0 } ?? "")
         formattedDetail = snapshot.map {
-            QuotaDetailFormatter().content(snapshot: $0, tokenUsage: tokens, footerName: identity?.preferredName, footerAvatarURL: identity?.avatarURL, now: Date(), language: language, timeZone: .current)
+            QuotaDetailFormatter().content(snapshot: $0, tokenUsage: tokens, footerName: identity?.preferredName, footerAvatarURL: identity?.avatarURL, now: Date(), language: language, timeZone: .autoupdatingCurrent)
         }
         updateAccountSettings()
         synchronizeSettingsControls()

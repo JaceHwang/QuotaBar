@@ -444,6 +444,7 @@ pub struct NotificationHub {
 
     presentation_prefs: NotificationPresentationPreferences,
     presentation_state: NotificationPresentationState,
+    bubble_timer: Option<BubbleTimer>,
     system_queue: ExperienceNotificationQueue,
     messages: BTreeMap<String, ExperienceNotification>,
     snapshots: BTreeMap<BarkEventIdentity, NotificationDeliverySnapshot>,
@@ -523,6 +524,7 @@ impl NotificationHub {
             experience_status_warning: None,
             presentation_prefs,
             presentation_state: NotificationPresentationState::new(),
+            bubble_timer: None,
             system_queue: ExperienceNotificationQueue::new(),
             messages: BTreeMap::new(),
             snapshots: BTreeMap::new(),
@@ -1158,6 +1160,19 @@ impl NotificationHub {
         self.message_store.reload()
     }
 
+    /// Pauses the visible bubble's timeout while the pointer is over it.
+    pub fn set_interacting(&mut self, interacting: bool, now: UtcTimestamp) {
+        self.bubble_timer = match (self.bubble_timer, interacting) {
+            (Some(BubbleTimer::Running(deadline)), true) => Some(BubbleTimer::Paused(
+                deadline.saturating_sub(now.as_millis()),
+            )),
+            (Some(BubbleTimer::Paused(remaining)), false) => Some(BubbleTimer::Running(
+                now.as_millis().saturating_add(remaining),
+            )),
+            (timer, _) => timer,
+        };
+    }
+
     /// Advances bubble timers and drains completed Bark sends.
     pub fn tick(&mut self, now: UtcTimestamp) -> Vec<NotificationEffect> {
         let _ = self.bark.poll_outcomes();
@@ -1165,6 +1180,17 @@ impl NotificationHub {
         if self.presentation_state.tick(now) {
             self.previews.clear();
             effects.push(NotificationEffect::HideBubble);
+        }
+        if !self.bubble_temporarily_hidden
+            && let Some(BubbleTimer::Running(deadline)) = self.bubble_timer
+            && now.as_millis() >= deadline
+        {
+            self.bubble_timer = None;
+            if let Some(id) = self.presentation_state.active_id().map(str::to_owned) {
+                self.presentation_state.dismiss(&id, false);
+                self.previews.remove(&id);
+                effects.push(NotificationEffect::HideBubble);
+            }
         }
         if self.presentation_state.active_id().is_none() {
             effects.extend(self.dispatch_bubble(now));
@@ -1373,6 +1399,7 @@ impl NotificationHub {
             }
             self.bubble_temporarily_hidden = false;
             self.presentation_state.shown(&msg.id, now);
+            self.bubble_timer = Some(BubbleTimer::Running(now.as_millis().saturating_add(8_000)));
             self.record_channel(&msg, NotificationChannel::Bubble);
             return vec![NotificationEffect::ShowBubble(msg)];
         }
@@ -1479,4 +1506,10 @@ impl NotificationHub {
             false
         }
     }
+}
+
+#[derive(Clone, Copy)]
+enum BubbleTimer {
+    Running(i64),
+    Paused(i64),
 }

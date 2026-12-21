@@ -271,6 +271,7 @@ public actor AppServerClient {
     public private(set) var restartAttemptCount = 0
 
     private struct SimpleCmd: Encodable { let cmd: String }
+    private struct TimezoneCmd: Encodable { let cmd: String; let tzOffsetSecs: Int32 }
     private struct ExpireCmd: Encodable { let cmd = "expireRequests"; let cutoffMs: Int64 }
     private struct StatusResp: Decodable { let running: Bool; let restartAttemptCount: Int }
     private struct NowCmd: Encodable { let cmd: String; let nowMs: Int64 }
@@ -372,6 +373,7 @@ public actor AppServerClient {
     }
 
     public func refresh() async throws {
+        updateTimezoneOffset()
         if let nativeBox {
             _ = try nativeBox.command(SimpleCmd(cmd: "refresh"), as: Bool.self)
             syncNativeRestartCount()
@@ -425,7 +427,17 @@ public actor AppServerClient {
         try await applyProtocolOutput(out)
     }
 
+    private func updateTimezoneOffset() {
+        let offset = TimeZone.autoupdatingCurrent.ffiOffsetSeconds()
+        if let nativeBox {
+            _ = try? nativeBox.command(TimezoneCmd(cmd: "setTimezoneOffset", tzOffsetSecs: offset), as: Bool.self)
+        } else if let protocolBox {
+            _ = try? protocolBox.step(TimezoneCmd(cmd: "setTimezone", tzOffsetSecs: offset), as: Bool.self)
+        }
+    }
+
     public func expireRequests(before date: Date) async {
+        updateTimezoneOffset()
         let cutoffMs = millis(for: date)
         if let nativeBox {
             _ = try? nativeBox.command(ExpireCmd(cutoffMs: cutoffMs), as: Bool.self)

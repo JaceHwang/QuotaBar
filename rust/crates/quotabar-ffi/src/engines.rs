@@ -187,6 +187,7 @@ enum RuntimeCommand {
     CancelLogin,
     Logout,
     ExpireRequests { cutoff_ms: i64 },
+    SetTimezoneOffset { tz_offset_secs: i32 },
     Stop,
     Status,
 }
@@ -234,6 +235,11 @@ impl RuntimeClientHandle {
             RuntimeCommand::Logout => map_runtime_result(self.client.logout()),
             RuntimeCommand::ExpireRequests { cutoff_ms } => {
                 self.client.expire_requests_before(cutoff_ms);
+                ok_json(true)
+            }
+            RuntimeCommand::SetTimezoneOffset { tz_offset_secs } => {
+                self.client
+                    .set_timezone_offset(TimeZoneOffset::from_offset_secs(tz_offset_secs));
                 ok_json(true)
             }
             RuntimeCommand::Stop => {

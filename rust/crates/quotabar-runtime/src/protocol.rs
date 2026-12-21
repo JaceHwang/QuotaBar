@@ -18,7 +18,7 @@ use serde_json::{Map, Value, json};
 use crate::error::RuntimeError;
 
 /// Maximum permitted length in bytes of a single JSON-RPC line received from stdout (2 MiB).
-pub const MAX_LINE_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_LINE_BYTES: usize = 1024 * 1024;
 
 /// Monotonic JSON-RPC request ID generator starting at `1`.
 #[derive(Debug, Clone, PartialEq, Eq)]

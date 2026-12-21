@@ -13,7 +13,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
 use std::sync::Arc;
 
-use quotabar_runtime::EventCallback;
+use quotabar_runtime::{DownloadCancellation, EventCallback};
 
 use crate::ABI_VERSION;
 use crate::dispatch;
@@ -580,4 +580,69 @@ pub unsafe extern "C" fn quotabar_ffi_bark_delivery_free(handle: *mut QuotaBarBa
         // SAFETY: `handle` was created by `Box::into_raw` in `quotabar_ffi_bark_delivery_open`.
         let _owned = unsafe { Box::from_raw(handle) };
     }));
+}
+
+/// Opaque cancellation state shared by the download and its caller.
+pub struct QuotaBarDownloadCancel(Arc<DownloadCancellation>);
+
+/// Creates a cancellation handle.
+#[unsafe(no_mangle)]
+pub extern "C" fn quotabar_ffi_download_cancel_new() -> *mut QuotaBarDownloadCancel {
+    catch_unwind(|| {
+        Box::into_raw(Box::new(QuotaBarDownloadCancel(Arc::new(
+            DownloadCancellation::default(),
+        ))))
+    })
+    .unwrap_or(ptr::null_mut())
+}
+
+/// Signals cancellation. The handle must remain live throughout this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quotabar_ffi_download_cancel_trigger(
+    handle: *const QuotaBarDownloadCancel,
+) {
+    let _ = catch_unwind(|| {
+        // SAFETY: The caller keeps the non-null handle live.
+        if let Some(handle) = unsafe { handle.as_ref() } {
+            handle.0.cancel();
+        }
+    });
+}
+
+/// Frees the handle after all users finish.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quotabar_ffi_download_cancel_free(handle: *mut QuotaBarDownloadCancel) {
+    if !handle.is_null() {
+        let _ = catch_unwind(|| {
+            // SAFETY: The caller transfers ownership exactly once.
+            drop(unsafe { Box::from_raw(handle) });
+        });
+    }
+}
+
+/// Downloads an asset and synchronously invokes the optional progress callback.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quotabar_ffi_download_asset(
+    req_json: *const c_char,
+    handle: *const QuotaBarDownloadCancel,
+    progress: Option<unsafe extern "C" fn(u64, *mut c_void)>,
+    user_data: *mut c_void,
+) -> *mut c_char {
+    let result = catch_unwind(|| {
+        let request = match read_c_string(req_json) {
+            Ok(request) => request,
+            Err(error) => return err_json("invalid_request", error),
+        };
+        // SAFETY: A non-null handle is kept live by the caller.
+        let flag = unsafe { handle.as_ref() }.map(|handle| Arc::clone(&handle.0));
+        dispatch::download_asset(&request, flag.as_deref(), |received| {
+            if let Some(progress) = progress {
+                // SAFETY: The caller keeps the callback and context live for the download.
+                unsafe { progress(received, user_data) };
+            }
+        })
+    });
+    into_c_string(
+        &result.unwrap_or_else(|_| err_json("panic", "Rust panic trapped at FFI boundary")),
+    )
 }

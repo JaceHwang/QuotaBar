@@ -120,7 +120,31 @@ fn reset_prefix_segments(value: &str) -> Option<Vec<QuotaCountdownSegment>> {
         return Some(res);
     }
     // Pattern 2: ^([0-9]+)(d\s+)([0-9]+)(h)(\s+\(.*)$
-    match_en_reset_prefix(value)
+    match_en_reset_prefix(value).or_else(|| match_single_reset_prefix(value))
+}
+
+fn match_single_reset_prefix(value: &str) -> Option<Vec<QuotaCountdownSegment>> {
+    use QuotaCountdownSegmentRole::{Digits, Plain, Punctuation, Unit};
+
+    let digits_start = value.strip_prefix('<').unwrap_or(value);
+    let (digits, rest) = take_ascii_digits(digits_start)?;
+    let (unit, suffix) = ["小时", "小時", "分钟", "分鐘", "h", "m"]
+        .into_iter()
+        .find_map(|unit| rest.strip_prefix(unit).map(|suffix| (unit, suffix)))?;
+    let trimmed = suffix.trim_start();
+    if !suffix.is_empty() && !trimmed.starts_with(['(', '（']) {
+        return None;
+    }
+    let mut segments = Vec::new();
+    append_segment(
+        &value[..value.len() - digits_start.len()],
+        Punctuation,
+        &mut segments,
+    );
+    append_segment(digits, Digits, &mut segments);
+    append_segment(unit, Unit, &mut segments);
+    append_segment(suffix, Plain, &mut segments);
+    Some(segments)
 }
 
 fn match_zh_reset_prefix(value: &str) -> Option<Vec<QuotaCountdownSegment>> {
@@ -874,6 +898,42 @@ mod tests {
             rel.iter()
                 .any(|s| s.role == QuotaCountdownSegmentRole::Suffix && s.text == " ago")
         );
+    }
+
+    #[test]
+    fn single_reset_prefix_preserves_the_second_line() {
+        for (prefix, suffix, digits) in [
+            ("45分钟", "\n（明天）", "45"),
+            ("45分鐘", "\n（明天）", "45"),
+            ("<1分钟", "\n（今天）", "1"),
+            ("45m", "\n(tomorrow)", "45"),
+            ("<1m", "\n(today)", "1"),
+            ("2小時", "", "2"),
+            ("2h", "", "2"),
+        ] {
+            let value = format!("{prefix}{suffix}");
+            let segments = QuotaCountdownSegmenter::segments(&value);
+            assert_eq!(
+                segments
+                    .iter()
+                    .map(|segment| segment.text.as_str())
+                    .collect::<String>(),
+                value
+            );
+            assert!(segments.contains(&QuotaCountdownSegment::new(
+                digits,
+                QuotaCountdownSegmentRole::Digits
+            )));
+            if !suffix.is_empty() {
+                assert_eq!(
+                    segments.last(),
+                    Some(&QuotaCountdownSegment::new(
+                        suffix,
+                        QuotaCountdownSegmentRole::Plain
+                    ))
+                );
+            }
+        }
     }
 
     #[test]

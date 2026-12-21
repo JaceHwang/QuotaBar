@@ -336,6 +336,41 @@ fn dirty_diffing_emits_zero_redundant_repaints_when_idle() {
 }
 
 #[test]
+fn celebration_expires_after_two_seconds() {
+    let tmp = TempDir::new("qb-win-celebration");
+    let now = UtcTimestamp::from_millis(1_760_000_000_000);
+    let mut coord = make_coordinator(
+        &tmp,
+        Arc::new(InMemoryBarkSecretStore::new()),
+        Arc::new(MockBarkTransport::accepting()),
+        now,
+    );
+    coord.handle_command(AppCommand::SetFloatingEnabled(true), now);
+    coord.handle_runtime_event(
+        RuntimeEvent::Quota {
+            snapshot: sample_quota(25.0, 40.0, now),
+        },
+        now,
+    );
+    let preview = coord.handle_command(AppCommand::PreviewCelebration, now);
+    assert!(
+        preview.iter().any(
+            |effect| matches!(effect, ShellEffect::RenderFloating(state) if state.celebrating)
+        )
+    );
+    assert!(
+        !coord.tick(now.add_secs(1)).iter().any(
+            |effect| matches!(effect, ShellEffect::RenderFloating(state) if !state.celebrating)
+        )
+    );
+    assert!(
+        coord.tick(now.add_secs(2)).iter().any(
+            |effect| matches!(effect, ShellEffect::RenderFloating(state) if !state.celebrating)
+        )
+    );
+}
+
+#[test]
 #[allow(clippy::too_many_lines)]
 fn floating_detail_trilingual_and_five_settings_pages_work_end_to_end() {
     let tmp = TempDir::new("qb-win-e2e");

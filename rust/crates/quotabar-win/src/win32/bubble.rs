@@ -23,6 +23,10 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, DeleteObject,
 };
+use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    TME_CANCEL, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, HWND_TOPMOST,
     IDC_ARROW, IDC_HAND, LoadCursorW, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
@@ -55,6 +59,10 @@ struct BubbleWindowState {
     ack_hit: UiRect,
     hovered_primary: bool,
     hovered_ack: bool,
+    tracking_leave: bool,
+    render: Option<BubbleRenderState>,
+    frame: Rect,
+    scale: f64,
 }
 
 /// Manages the layered character notification bubble popup.
@@ -109,6 +117,10 @@ impl BubbleWindow {
             ack_hit: UiRect::empty(),
             hovered_primary: false,
             hovered_ack: false,
+            tracking_leave: false,
+            render: None,
+            frame: Rect::new(0.0, 0.0, 0.0, 0.0),
+            scale: 1.0,
         });
         let state_ptr = Box::into_raw(state);
         if !hwnd.is_null() {
@@ -181,6 +193,9 @@ impl BubbleWindow {
                 st.token.clone_from(&bubble.delivery_token);
                 st.primary_hit = primary_hit;
                 st.ack_hit = ack_hit;
+                st.render = Some(bubble.clone());
+                st.frame = frame_dip;
+                st.scale = scale;
             }
         }
 
@@ -214,6 +229,16 @@ impl BubbleWindow {
             // SAFETY: Hiding owned notification bubble HWND.
             unsafe { ShowWindow(self.hwnd, SW_HIDE) };
             self.visible = false;
+            // SAFETY: The window owns this state on the UI thread.
+            let state = unsafe { &mut *self.state_ptr };
+            if state.tracking_leave {
+                track_leave(self.hwnd, TME_CANCEL | TME_LEAVE);
+                let _ = state.tx.send(AppCommand::BubbleInteractionChanged(false));
+            }
+            state.tracking_leave = false;
+            state.hovered_primary = false;
+            state.hovered_ack = false;
+            state.render = None;
         }
     }
 }
@@ -467,8 +492,27 @@ unsafe extern "system" fn bubble_wnd_proc(
         WM_MOUSEMOVE => {
             let px = i32::from((lparam & 0xFFFF) as i16);
             let py = i32::from(((lparam >> 16) & 0xFFFF) as i16);
-            state.hovered_primary = state.primary_hit.contains(px, py);
-            state.hovered_ack = state.ack_hit.contains(px, py);
+            if !state.tracking_leave && track_leave(hwnd, TME_LEAVE) {
+                state.tracking_leave = true;
+                let _ = state.tx.send(AppCommand::BubbleInteractionChanged(true));
+            }
+            let primary = state.primary_hit.contains(px, py);
+            let ack = state.ack_hit.contains(px, py);
+            if (primary, ack) != (state.hovered_primary, state.hovered_ack) {
+                state.hovered_primary = primary;
+                state.hovered_ack = ack;
+                redraw_hover(hwnd, state);
+            }
+            0
+        }
+        WM_MOUSELEAVE => {
+            if state.tracking_leave {
+                state.tracking_leave = false;
+                state.hovered_primary = false;
+                state.hovered_ack = false;
+                let _ = state.tx.send(AppCommand::BubbleInteractionChanged(false));
+                redraw_hover(hwnd, state);
+            }
             0
         }
         WM_LBUTTONDOWN => {
@@ -506,5 +550,37 @@ unsafe extern "system" fn bubble_wnd_proc(
             // SAFETY: Default window procedure for unhandled messages.
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
+    }
+}
+
+fn track_leave(hwnd: HWND, flags: u32) -> bool {
+    let mut event = TRACKMOUSEEVENT {
+        cbSize: u32::try_from(size_of::<TRACKMOUSEEVENT>()).unwrap_or(0),
+        dwFlags: flags,
+        hwndTrack: hwnd,
+        dwHoverTime: 0,
+    };
+    // SAFETY: The structure describes the owned bubble window.
+    unsafe { TrackMouseEvent(&raw mut event) != 0 }
+}
+
+fn redraw_hover(hwnd: HWND, state: &BubbleWindowState) {
+    let Some(bubble) = &state.render else {
+        return;
+    };
+    if let Some((surface, _, _)) = render_bubble_surface_with_layout(
+        bubble,
+        state.frame.width,
+        state.frame.height,
+        state.scale,
+        state.hovered_primary,
+        state.hovered_ack,
+    ) {
+        surface.present_to_layered_window(
+            hwnd,
+            (state.frame.x * state.scale).round() as i32,
+            (state.frame.y * state.scale).round() as i32,
+            255,
+        );
     }
 }

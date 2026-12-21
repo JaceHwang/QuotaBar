@@ -2058,9 +2058,9 @@ fn paint_reminders_page(
             let cx = ch_col0_x + (ci as i32) * col_ch_w + (col_ch_w - cb_sz) / 2;
             let cy = my + s(10.0);
             let checked = if *cat == NotificationCategory::BankExpiring72h {
-                policy.bank_channel_selected(*ch) != Some(false)
+                policy.bank_channel_selected(*ch)
             } else {
-                policy.rules.get(cat).is_some_and(|set| set.contains(ch))
+                Some(policy.rules.get(cat).is_some_and(|set| set.contains(ch)))
             };
             let ch_on = vm.enabled_channels.contains(ch);
             let rect = draw_checkbox(surface, cx, cy, cb_sz, checked, ch_on, vm.dark, scale);
@@ -3791,10 +3791,11 @@ fn handle_settings_click(hwnd: HWND, st: &mut SettingsWindowState, hit: Settings
             let _ = st.tx.send(AppCommand::Refresh);
         }
         SettingsHit::AccDetails => {
-            let _ = st.tx.send(AppCommand::ToggleTrayDetail {
-                cursor: quotabar_model::Point::new(0.0, 0.0),
-                work_area_bottom: 0.0,
-            });
+            let work =
+                crate::win32::platform::work_area_for_point(quotabar_model::Point::new(0.0, 0.0));
+            let _ = st.tx.send(AppCommand::ToggleSettingsDetail(
+                quotabar_model::Point::new(work.x + work.width - 12.0, work.y + work.height - 12.0),
+            ));
         }
         SettingsHit::AccLogout => {
             let _ = st.tx.send(AppCommand::Logout);

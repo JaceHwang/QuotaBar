@@ -1,3 +1,4 @@
+import CQuotaBarFFI
 import Foundation
 
 public protocol UpdateTransport: Sendable {
@@ -167,16 +168,65 @@ public final class UpdateHTTPTransport: UpdateTransport, @unchecked Sendable {
         return data
     }
 
+    private final class DownloadCancellation: @unchecked Sendable {
+        let handle: OpaquePointer
+
+        init() throws {
+            guard let handle = quotabar_ffi_download_cancel_new() else {
+                throw URLError(.unknown)
+            }
+            self.handle = handle
+        }
+
+        deinit { quotabar_ffi_download_cancel_free(handle) }
+    }
+
+    private final class DownloadProgress {
+        let callback: @Sendable (Int64) -> Void
+
+        init(_ callback: @escaping @Sendable (Int64) -> Void) {
+            self.callback = callback
+        }
+    }
+
+    func downloadUsingRust(
+        _ asset: UpdateAsset,
+        to destination: URL,
+        allowInsecureLoopback: Bool = false,
+        progress: @escaping @Sendable (Int64) -> Void
+    ) async throws {
+        let cancellation = try DownloadCancellation()
+        try await withTaskCancellationHandler {
+            do {
+                try await Task.detached {
+                    let request = DownloadRequest(
+                        asset: asset, destination: destination.path, allowInsecureLoopback: allowInsecureLoopback
+                    )
+                    let json = String(decoding: try RustFFI.makeEncoder().encode(request), as: UTF8.self)
+                    let context = Unmanaged.passRetained(DownloadProgress(progress))
+                    defer { context.release() }
+                    let result = json.withCString {
+                        quotabar_ffi_download_asset($0, cancellation.handle, { received, data in
+                            guard let data else { return }
+                            Unmanaged<DownloadProgress>.fromOpaque(data).takeUnretainedValue()
+                                .callback(Int64(clamping: received))
+                        }, context.toOpaque())
+                    }
+                    _ = try RustFFI.decodeEnvelope(RustFFI.takeJSONString(result), as: DownloadResponse.self)
+                }.value
+            } catch {
+                try Task.checkCancellation()
+                throw error
+            }
+            try Task.checkCancellation()
+        } onCancel: {
+            quotabar_ffi_download_cancel_trigger(cancellation.handle)
+        }
+    }
+
     public func download(_ asset: UpdateAsset, to destination: URL, progress: @escaping @Sendable (Int64) -> Void) async throws {
         guard let session else {
-            let received = try await Task.detached {
-                try RustFFI.invoke(
-                    "http.download_asset",
-                    DownloadRequest(asset: asset, destination: destination.path, allowInsecureLoopback: false),
-                    as: DownloadResponse.self
-                ).received
-            }.value
-            progress(received)
+            try await downloadUsingRust(asset, to: destination, progress: progress)
             return
         }
         guard asset.url.host == "github.com", asset.url.path.hasPrefix("/\(TrustedUpdateRelease.repository)/releases/download/"), asset.url.query == nil, TrustedUpdateRelease.allowedDownloadRedirect(asset.url) else { throw URLError(.unsupportedURL) }

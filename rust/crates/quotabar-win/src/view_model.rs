@@ -499,6 +499,8 @@ pub enum AppCommand {
         /// Bottom edge Y of the monitor work area.
         work_area_bottom: f64,
     },
+    /// Toggle quota details from settings, using the supplied fallback when the tray anchor is unknown.
+    ToggleSettingsDetail(Point),
     /// Request an immediate quota refresh.
     Refresh,
     /// Open or activate the Message Center window.
@@ -515,6 +517,13 @@ pub enum AppCommand {
     SetShowQuotaInTray(bool),
     /// Toggle Windows Registry login autostart.
     SetLaunchAtLogin(bool),
+    /// Synchronizes the effective startup setting after a registry write.
+    StartupRegistryResult {
+        /// Effective Startup Apps setting.
+        enabled: bool,
+        /// Whether the requested setting took effect.
+        succeeded: bool,
+    },
     /// Set interface theme (`"system"`, `"light"`, `"dark"`).
     SetTheme(String),
     /// Set interface language (`"system"`, `"zh-CN"`, `"zh-TW"`, `"en"`).
@@ -552,6 +561,8 @@ pub enum AppCommand {
         inside_floating_or_detail: bool,
     },
     /// Character bubble primary action clicked.
+    BubbleInteractionChanged(bool),
+    /// Activates the current bubble action.
     BubbleAction {
         /// Notification ID.
         id: String,
