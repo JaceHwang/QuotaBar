@@ -20,7 +20,9 @@ use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
 use std::sync::mpsc;
 
-use quotabar_model::{CodexDisplayLanguage, Point, QuotaLocalization, TimeZoneOffset, UtcTimestamp};
+use quotabar_model::{
+    CodexDisplayLanguage, Point, QuotaLocalization, TimeZoneOffset, UtcTimestamp,
+};
 use quotabar_policy::{MessageCenterRecord, NotificationCategory, NotificationChannel};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
