@@ -186,6 +186,30 @@ impl From<serde_json::Error> for UpdaterError {
     }
 }
 
+impl From<quotabar_model::ProductVersionError> for UpdaterError {
+    fn from(value: quotabar_model::ProductVersionError) -> Self {
+        Self::format(value.to_string())
+    }
+}
+
+impl From<quotabar_model::TimestampParseError> for UpdaterError {
+    fn from(value: quotabar_model::TimestampParseError) -> Self {
+        Self::format(value.to_string())
+    }
+}
+
+impl From<quotabar_policy::TrustedReleaseError> for UpdaterError {
+    fn from(value: quotabar_policy::TrustedReleaseError) -> Self {
+        Self::format(value.to_string())
+    }
+}
+
+impl From<quotabar_store::StoreError> for UpdaterError {
+    fn from(value: quotabar_store::StoreError) -> Self {
+        Self::io(value.to_string())
+    }
+}
+
 /// Converts a positive Win32 error code into its standard `0x8007xxxx` HRESULT.
 #[must_use]
 #[allow(clippy::cast_sign_loss, clippy::cast_possible_wrap)]

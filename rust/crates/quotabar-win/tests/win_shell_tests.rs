@@ -22,7 +22,7 @@ use quotabar_runtime::RuntimeEvent;
 use quotabar_store::{MessageCenterStore, unique_token};
 use quotabar_updater::transaction::{UpdateInstallJob, UpdateLocations};
 use quotabar_updater::trusted::{TrustedUpdateRelease, UpdateAsset};
-use quotabar_updater::version::{UtcTimestamp as UpdaterTimestamp, new_unique_id};
+use quotabar_updater::version::new_unique_id;
 use quotabar_win::coordinator::AppCoordinator;
 use quotabar_win::health::{
     CliMode, UpdateHealthRequest, acknowledge_update_health, format_shutdown_diagnostic,
@@ -227,10 +227,7 @@ fn cli_parsing_health_acknowledgement_and_helper_readiness_match_contract() {
     let expected_exe = locations.target.join("QuotaBar.exe");
 
     // Missing `consumed` file must reject.
-    assert!(
-        acknowledge_update_health(&req, &expected_exe, &locations, UpdaterTimestamp::now())
-            .is_err()
-    );
+    assert!(acknowledge_update_health(&req, &expected_exe, &locations, now_utc()).is_err());
     assert!(fs::write(job_dir.join("consumed"), b"").is_ok());
 
     // Wrong executable path must reject.
@@ -239,15 +236,13 @@ fn cli_parsing_health_acknowledgement_and_helper_readiness_match_contract() {
             &req,
             &tmp.path.join("Other/QuotaBar.exe"),
             &locations,
-            UpdaterTimestamp::now()
+            now_utc()
         )
         .is_err()
     );
 
     // Valid acknowledgement must write `health.json`.
-    assert!(
-        acknowledge_update_health(&req, &expected_exe, &locations, UpdaterTimestamp::now()).is_ok()
-    );
+    assert!(acknowledge_update_health(&req, &expected_exe, &locations, now_utc()).is_ok());
     assert!(job.has_receipt("health", &job_dir));
 
     // Helper readiness wait: immediate ready, early exit, cancel, timeout.

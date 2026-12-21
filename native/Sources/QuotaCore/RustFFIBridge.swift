@@ -49,24 +49,48 @@ public enum RustFFI {
         return decoder
     }
 
+    private final class RFC3339DateCodec: @unchecked Sendable {
+        static let shared = RFC3339DateCodec()
+
+        private let lock = NSLock()
+        private let fractional: ISO8601DateFormatter
+        private let whole: ISO8601DateFormatter
+
+        private init() {
+            let utc = TimeZone(secondsFromGMT: 0)
+            let fractional = ISO8601DateFormatter()
+            fractional.timeZone = utc
+            fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            self.fractional = fractional
+
+            let whole = ISO8601DateFormatter()
+            whole.timeZone = utc
+            whole.formatOptions = [.withInternetDateTime]
+            self.whole = whole
+        }
+
+        func format(_ date: Date) -> String {
+            lock.lock()
+            defer { lock.unlock() }
+            return fractional.string(from: date)
+        }
+
+        func parse(_ value: String) -> Date? {
+            lock.lock()
+            defer { lock.unlock() }
+            if let date = fractional.date(from: value) {
+                return date
+            }
+            return whole.date(from: value)
+        }
+    }
+
     static func formatRFC3339(_ date: Date) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.string(from: date)
+        RFC3339DateCodec.shared.format(date)
     }
 
     static func parseRFC3339(_ value: String) -> Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.timeZone = TimeZone(secondsFromGMT: 0)
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: value) {
-            return date
-        }
-        let whole = ISO8601DateFormatter()
-        whole.timeZone = TimeZone(secondsFromGMT: 0)
-        whole.formatOptions = [.withInternetDateTime]
-        return whole.date(from: value)
+        RFC3339DateCodec.shared.parse(value)
     }
 
     static func takeJSONString(_ ptr: UnsafeMutablePointer<CChar>?) throws -> Data {

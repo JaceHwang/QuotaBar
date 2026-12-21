@@ -38,6 +38,7 @@ private final class MessageRowView: NSTableRowView {
     private let heading = NSTextField(labelWithString: "")
     private let unreadCount = NSTextField(labelWithString: "")
     private let allRead = SettingsAccentButton(frame: .zero)
+    private let clearRead = SettingsAccentButton(frame: .zero)
     private let back = SettingsAccentButton(frame: .zero)
     private let errorLabel = NSTextField(wrappingLabelWithString: "")
     private let retry = SettingsAccentButton(frame: .zero)
@@ -68,6 +69,7 @@ private final class MessageRowView: NSTableRowView {
         heading.alignment = .center; brand.font = .systemFont(ofSize: 15, weight: .semibold)
         unreadCount.identifier = .init("messages.unreadCount"); unreadCount.font = .systemFont(ofSize: 12); unreadCount.textColor = .secondaryLabelColor
         configure(allRead, title: copy.text("Mark all read", "全部已读", "全部已讀"), id: "messages.allRead", action: #selector(allReadTapped))
+        configure(clearRead, title: copy.text("Clear read", "清理已读", "清理已讀"), id: "messages.clearRead", action: #selector(clearReadTapped))
         configure(back, title: copy.text("Back to list", "返回列表", "返回列表"), id: "messages.back", action: #selector(backTapped))
         configure(retry, title: copy.text("Retry saving", "重试本地存储", "重試本機儲存"), id: "messages.retry", action: #selector(retryTapped))
         errorLabel.identifier = .init("messages.storageError"); errorLabel.font = .systemFont(ofSize: 11); errorLabel.textColor = .systemRed; errorLabel.isSelectable = true
@@ -84,7 +86,7 @@ private final class MessageRowView: NSTableRowView {
         detailScroll.identifier = .init("messages.detailScroll"); detailScroll.borderType = .lineBorder
         divider.boxType = .separator
         empty.font = .systemFont(ofSize: 13); empty.textColor = .secondaryLabelColor; empty.alignment = .center; empty.identifier = .init("messages.empty")
-        for child in [logo, brand, heading, unreadCount, allRead, back, errorLabel, retry, listScroll, empty, detailScroll, divider, footer] { addSubview(child) }
+        for child in [logo, brand, heading, unreadCount, allRead, clearRead, back, errorLabel, retry, listScroll, empty, detailScroll, divider, footer] { addSubview(child) }
         observer = router.observeMessages { [weak self] in self?.refresh() }
         refresh(); refreshColors()
     }
@@ -103,9 +105,15 @@ private final class MessageRowView: NSTableRowView {
         rows = router.messageHistory
         unreadCount.stringValue = copy.text("Unread", "未读", "未讀") + " (\(router.messageUnreadCount))"
         table.reloadData()
-        if let selectedKey, let index = rows.firstIndex(where: { $0.key == selectedKey }) { table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false) }
-        else { table.deselectAll(nil) }
+        if let selectedKey, let index = rows.firstIndex(where: { $0.key == selectedKey }) {
+            table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+        } else {
+            selectedKey = nil
+            showingDetail = false
+            table.deselectAll(nil)
+        }
         allRead.isEnabled = router.messageUnreadCount > 0 && router.messageStorageError == nil
+        clearRead.isEnabled = rows.contains { $0.readAtMilliseconds != nil } && router.messageStorageError == nil
         empty.stringValue = copy.text("No messages yet", "暂无消息", "目前沒有訊息")
         empty.isHidden = !rows.isEmpty
         let error = router.messageStorageError
@@ -169,20 +177,27 @@ private final class MessageRowView: NSTableRowView {
         latest.isEnabled = record.category == .updateAvailable ? router.openUpdates != nil : router.openDetails != nil
         let read = SettingsAccentButton(frame: .zero); configure(read, title: copy.text("Mark as read", "标为已读", "標為已讀"), id: "messages.markRead", action: #selector(readTapped))
         read.isEnabled = record.readAtMilliseconds == nil && router.messageStorageError == nil
-        for button in [latest, read] { detail.addSubview(button); detailParts.append(button) }
+        let delete = SettingsAccentButton(frame: .zero); configure(delete, title: copy.text("Delete", "删除", "刪除"), id: "messages.delete", action: #selector(deleteTapped))
+        delete.isEnabled = router.messageStorageError == nil
+        for button in [latest, read, delete] { detail.addSubview(button); detailParts.append(button) }
     }
     @objc private func allReadTapped() { _ = router.markAllMessagesRead(); refresh() }
+    @objc private func clearReadTapped() { _ = router.clearReadMessages(); refresh() }
     @objc private func backTapped() { showingDetail = false; needsLayout = true; layoutSubtreeIfNeeded() }
     @objc private func retryTapped() { _ = router.retryMessageStorage(); refresh() }
     @objc private func readTapped() { if let selectedKey { _ = router.markMessageRead(selectedKey) }; refresh() }
+    @objc private func deleteTapped() { if let selectedKey { _ = router.deleteMessage(selectedKey) }; refresh() }
     @objc private func latestTapped() { if let selectedKey, let record = router.messageHistory.first(where: { $0.key == selectedKey }) { _ = router.openMessageLatest(record) } }
     override func layout() {
         let width = bounds.width, height = bounds.height, margin: CGFloat = 16
         logo.frame = NSRect(x: margin, y: 12, width: 28, height: 28); brand.frame = NSRect(x: 52, y: 15, width: 125, height: 24)
         brand.isHidden = width < 600; heading.frame = NSRect(x: width < 600 ? 58 : (width-240)/2, y: 13, width: width < 600 ? max(100,width-80) : 240, height: 28)
+        let clearWidth = max(92, ceil(clearRead.intrinsicContentSize.width))
         let actionWidth = max(100, ceil(allRead.intrinsicContentSize.width))
-        unreadCount.frame = NSRect(x: margin, y: 65, width: max(80, width-2*margin-actionWidth-12), height: 20)
-        allRead.frame = NSRect(x: width-margin-actionWidth, y: 53, width: actionWidth, height: 40)
+        let actionsTotal = actionWidth + 8 + clearWidth
+        unreadCount.frame = NSRect(x: margin, y: 65, width: max(80, width - 2 * margin - actionsTotal - 12), height: 20)
+        clearRead.frame = NSRect(x: width - margin - clearWidth, y: 53, width: clearWidth, height: 40)
+        allRead.frame = NSRect(x: clearRead.frame.minX - 8 - actionWidth, y: 53, width: actionWidth, height: 40)
         var top: CGFloat = 102
         if !errorLabel.isHidden {
             errorLabel.preferredMaxLayoutWidth = max(100,width-2*margin)

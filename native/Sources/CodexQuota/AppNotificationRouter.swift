@@ -78,6 +78,18 @@ import QuotaCore
         }
         messageChanged(); return saved
     }
+    @discardableResult func deleteMessage(_ key: MessageCenterKey) -> Bool {
+        let saved = messageStore?.delete(key) ?? false
+        if saved, let live = deliveries[key.id]?.message, live.reminderGeneration == key.generation, live.epoch == key.epoch {
+            consumed.insert(key.id); let active = state.activeID == key.id; state.dismiss(id: key.id, read: true)
+            if active { bubbleTemporarilyHidden = false; hideBubble?(); timer?.invalidate(); timer = nil }
+        }
+        messageChanged(); return saved
+    }
+    @discardableResult func clearReadMessages() -> Bool {
+        let saved = messageStore?.clearRead() ?? false
+        messageChanged(); return saved
+    }
     @discardableResult func retryMessageStorage() -> Bool { let saved = messageStore?.reload() ?? false; messageChanged(); return saved }
     @discardableResult func openMessageLatest(_ record: MessageCenterRecord) -> Bool {
         let open = record.category == .updateAvailable ? openUpdates : openDetails

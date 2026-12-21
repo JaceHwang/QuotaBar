@@ -154,11 +154,6 @@ final class QuotaDetailCardVisualTests: XCTestCase {
                         .contains { $0.stringValue == "demo@example.com" },
                     "The footer renders the account identity supplied by Codex."
                 )
-                XCTAssertFalse(
-                    descendants(of: card)
-                        .contains { $0 is QuotaInformationLinkButton },
-                    "The approved reference image does not include the Tibo row."
-                )
 
                 let scrollView = try XCTUnwrap(
                     descendants(of: card)

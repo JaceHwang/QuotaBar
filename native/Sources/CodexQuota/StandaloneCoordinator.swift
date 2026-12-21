@@ -508,8 +508,7 @@ final class StandaloneCoordinator: NSObject, NSApplicationDelegate, NSWindowDele
         let about = AboutSettingsView(version: updates?.currentVersion ?? bundleVersion ?? "—", updates: updates?.makeSettingsView(), text: { [weak self] en, zh, tw in self?.text(en, zh, tw) ?? en })
         let mobile = BarkSettingsView(controller: bark, enableMobile: { AppNotificationRouter.shared.setChannelEnabled(.mobile, enabled: $0) }, text: { [weak self] en, zh, tw in self?.text(en, zh, tw) ?? en })
         let pages = [QuotaSettingsPage(title: text("Account & quota", "账户与额度", "帳號與額度"), symbol: "person", content: account, navigationTitle: text("Account", "账户", "帳號")), QuotaSettingsPage(title: text("Display", "显示", "顯示"), symbol: "display", content: display), QuotaSettingsPage(title: text("Reminder settings", "提醒设置", "提醒設定"), symbol: "bell", content: experiences, navigationTitle: text("Reminders", "提醒", "提醒")), QuotaSettingsPage(title: text("Mobile push", "手机推送", "手機推播"), symbol: "iphone", content: mobile), QuotaSettingsPage(title: text("About app", "关于应用", "關於應用程式"), symbol: "info.circle", content: about)]
-        let shell = QuotaSettingsShellView(pages: pages, version: updates?.currentVersion ?? bundleVersion ?? "—", updateTitle: text("Check for updates", "检查更新", "檢查更新"))
-        shell.onCheckUpdates = { [weak self] in self?.updates?.check(manual: true) }
+        let shell = QuotaSettingsShellView(pages: pages, version: updates?.currentVersion ?? bundleVersion ?? "—")
         settingsShell = shell
         mobile.onLayoutChange = { [weak shell] in shell?.refreshDocumentSize() }
         shell.onSelection = { [weak self, weak mobile] in if $0 != 3 { mobile?.conceal() }; self?.settingsPage = $0; self?.synchronizeSettingsControls() }; shell.selectPage(settingsPage)
@@ -597,9 +596,6 @@ final class StandaloneCoordinator: NSObject, NSApplicationDelegate, NSWindowDele
         default:
             let proxy = NSButton(); proxy.state = sender.state; startupChanged(proxy); sender.state = proxy.state
         }
-    }
-    @objc private func statusDisplayChanged(_ sender: NSButton) {
-        statusDisplay.showsQuotaInformation = sender.state == .on; render()
     }
     @objc private func floatingChanged(_ sender: NSMenuItem) {
         setFloatingEnabled(!floating.preferences.enabled)

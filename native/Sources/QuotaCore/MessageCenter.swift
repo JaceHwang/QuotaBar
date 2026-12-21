@@ -47,6 +47,8 @@ public final class MessageCenterStore {
     private struct AppendManyCmd: Encodable { let cmd = "appendMany"; let records: [MessageCenterRecord] }
     private struct MarkReadCmd: Encodable { let cmd = "markRead"; let key: MessageCenterKey; let atMilliseconds: Int64 }
     private struct MarkAllReadCmd: Encodable { let cmd = "markAllRead"; let atMilliseconds: Int64 }
+    private struct DeleteCmd: Encodable { let cmd = "delete"; let key: MessageCenterKey }
+    private struct ClearReadCmd: Encodable { let cmd = "clearRead" }
     private struct IsPersistedCmd: Encodable { let cmd = "isPersisted"; let key: MessageCenterKey }
 
     private struct StoreSnapshot: Decodable {
@@ -107,6 +109,20 @@ public final class MessageCenterStore {
     @discardableResult
     public func markAllRead(atMilliseconds time: Int64) -> Bool {
         let snap = try? step(MarkAllReadCmd(atMilliseconds: time), as: StoreSnapshot.self)
+        applySnapshot(snap)
+        return snap?.persisted ?? false
+    }
+
+    @discardableResult
+    public func delete(_ key: MessageCenterKey) -> Bool {
+        let snap = try? step(DeleteCmd(key: key), as: StoreSnapshot.self)
+        applySnapshot(snap)
+        return snap?.persisted ?? false
+    }
+
+    @discardableResult
+    public func clearRead() -> Bool {
+        let snap = try? step(ClearReadCmd(), as: StoreSnapshot.self)
         applySnapshot(snap)
         return snap?.persisted ?? false
     }

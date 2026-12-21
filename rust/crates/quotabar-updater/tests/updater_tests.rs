@@ -31,7 +31,7 @@ use quotabar_updater::transaction::{
     UpdateLocations, UpdateOutcomePhase, UpdateRuntime, UpdateTimings, run_update_transaction,
 };
 use quotabar_updater::trusted::{TrustedUpdateRelease, UpdateAsset, allowed_download_redirect};
-use quotabar_updater::version::{ProductVersion, UtcTimestamp, new_unique_id};
+use quotabar_updater::version::{ProductVersion, UtcTimestamp, new_unique_id, now_utc};
 use serde_json::{Value, json};
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
@@ -1090,7 +1090,7 @@ fn prepare_update_fixture(
             sha256: sha256_bytes(&proof_bytes),
         },
     };
-    let expires = UtcTimestamp::from_secs(UtcTimestamp::now().secs + 500).to_rfc3339();
+    let expires = UtcTimestamp::from_secs(now_utc().secs + 500).to_rfc3339();
     let job = UpdateInstallJob {
         schema: 1,
         operation_id: new_unique_id(),
@@ -1144,11 +1144,11 @@ fn update_transaction_e2e_modes() -> TestResult {
     assert!(job.has_receipt("succeeded", &job_dir));
     assert!(locations.target.join("update-fixture.txt").exists());
     assert_eq!(
-        UpdateInstallJob::consume_result(&locations.cache, &locations.target, UtcTimestamp::now()),
+        UpdateInstallJob::consume_result(&locations.cache, &locations.target, now_utc()),
         Some(UpdateOutcomePhase::Succeeded)
     );
     assert_eq!(
-        UpdateInstallJob::consume_result(&locations.cache, &locations.target, UtcTimestamp::now()),
+        UpdateInstallJob::consume_result(&locations.cache, &locations.target, now_utc()),
         None
     );
 

@@ -456,6 +456,7 @@ name = "quotabar-updater"
 version = "0.1.0"
 dependencies = [
  "quotabar-model",
+ "quotabar-policy",
  "quotabar-store",
  "serde",
  "serde_json",

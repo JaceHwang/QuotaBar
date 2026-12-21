@@ -65,7 +65,7 @@ public enum MacUpdatePackage {
         guard release.platform == "macos-arm64", info.CFBundleIdentifier == "com.jace.codex-quota", info.CFBundleExecutable == "CodexQuota", info.CFBundleShortVersionString == version.numericVersion,
               (info.CUSFullVersion == release.version || (info.CUSFullVersion == nil && !version.isBeta)), info.CUSStandalone,
               info.CUSInstallLocation == "/Applications/QuotaBar.app",
-              try !UpdateFeed.versionParts("\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)", os: true).lexicographicallyPrecedes(UpdateFeed.versionParts(info.LSMinimumSystemVersion, os: true)) else { throw UpdatePackageError.invalidIdentity }
+              try !ProductVersion.osVersionParts("\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)").lexicographicallyPrecedes(ProductVersion.osVersionParts(info.LSMinimumSystemVersion)) else { throw UpdatePackageError.invalidIdentity }
         let data = try Data(contentsOf: provenance); try UpdateFileIntegrity.provenance(data, release: release)
         struct Proof: Decodable { let runtimeVersion: String; let applicationSignedSha256: String; let runtimeSignedSha256: String; let updaterSignedSha256: String; let sourceSnapshotSha256: String; let updateProtocol: Int }
         struct EmbeddedProof: Decodable { let runtimeVersion: String; let runtimeSignedSha256: String; let updaterSignedSha256: String; let sourceSnapshotSha256: String; let updateProtocol: Int }

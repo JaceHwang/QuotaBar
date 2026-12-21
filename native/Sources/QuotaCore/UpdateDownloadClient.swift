@@ -6,46 +6,6 @@ public protocol UpdateTransport: Sendable {
     func download(_ asset: UpdateAsset, to url: URL, progress: @escaping @Sendable (Int64) -> Void) async throws
 }
 
-public struct DownloadedUpdate: Sendable {
-    public let release: TrustedUpdateRelease
-    public let directory: URL
-    public let archive: URL
-    public let provenance: URL
-}
-
-public enum UpdateFileIntegrity {
-    private struct Sha256Request: Encodable { let path: String }
-    private struct ProvenanceRequest: Encodable {
-        let rawJson: String
-        let release: TrustedUpdateRelease
-    }
-
-    public static func sha256(_ url: URL) throws -> String {
-        try Task.checkCancellation()
-        return try RustFFI.invoke("store.sha256_file", Sha256Request(path: url.path), as: String.self)
-    }
-
-    public static func verify(_ file: URL, asset: UpdateAsset) throws {
-        let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
-        guard values.isRegularFile == true, values.isSymbolicLink != true, Int64(values.fileSize ?? -1) == asset.size,
-              try sha256(file) == asset.sha256 else { throw CocoaError(.fileReadCorruptFile) }
-    }
-
-    public static func provenance(_ bytes: Data, release: TrustedUpdateRelease) throws {
-        guard bytes.count <= 1024 * 1024 else { throw CocoaError(.fileReadTooLarge) }
-        guard let raw = String(data: bytes, encoding: .utf8) else { throw CocoaError(.fileReadCorruptFile) }
-        do {
-            _ = try RustFFI.invoke(
-                "policy.trusted_release_verify_provenance",
-                ProvenanceRequest(rawJson: raw, release: release),
-                as: Bool.self
-            )
-        } catch {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-    }
-}
-
 public struct UpdateDownloadClient: Sendable {
     private let transport: any UpdateTransport
     public init(transport: any UpdateTransport = UpdateHTTPTransport()) { self.transport = transport }

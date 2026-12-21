@@ -218,6 +218,3 @@ import QuotaCore
         }
     }
 }
-private extension NSBox {
-    static func separator() -> NSBox { let box = NSBox(); box.boxType = .separator; return box }
-}

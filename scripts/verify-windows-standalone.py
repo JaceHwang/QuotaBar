@@ -29,6 +29,11 @@ def main():
         with path.open("rb") as stream: assert sha(stream)==value,name
     setup_files = sorted(name for name in expected if name.startswith("setup/"))
     assert setup_files == ["setup/QuotaBar.Setup.exe"], f"Setup directory must contain only standalone native QuotaBar.Setup.exe: {setup_files}"
+    disallowed_docs = sorted(
+        name for name in expected
+        if name.startswith("docs/") and "/" in name[len("docs/"):]
+    )
+    assert not disallowed_docs, f"Windows standalone package must only ship top-level docs/*.md: {disallowed_docs[:10]}"
     dll_files = sorted(name for name in expected if name.lower().endswith(".dll"))
     assert dll_files == ["QuotaBar.dll"], (
         f"Windows standalone package must contain only the QuotaBar.dll upgrade compatibility stub: {dll_files[:10]}"

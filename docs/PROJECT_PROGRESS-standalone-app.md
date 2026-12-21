@@ -1,5 +1,18 @@
 # 独立额度应用开发进度
 
+### 2026-12-21 Stage 3（P2）— 安装包体积瘦身、遗留代码去重与消息中心双端对齐
+
+基线为 PR #111 合入提交 `93401d9`。开发分支为 `codex/refactor/slim-and-cleanup`，本阶段范围为 macOS 与 Windows 安装包瘦身、遗留重复/死代码清理、FFI 热路径优化及 macOS 消息中心能力对齐。
+
+- **3A — Windows 独立包 `docs/` 裁剪与零引用截图清理**：`scripts/build-windows-standalone.py` 改为仅向 `package/docs/` 复制顶层 `docs/*.md` 用户文档（排除 `superpowers/`、`validation/`、`releases/`、`images/` 子目录）并同步修正 `INSTALL.zh-CN.md` 相对链接，`scripts/verify-windows-standalone.py` 新增子目录回归断言。Windows 展开包内 `docs/` 体积由 `15,266,067 B`（`14.56 MiB`，116 文件）降至 `388,422 B`（`0.37 MiB`，17 文件），净减 **`-14,877,645 B`（`-14.19 MiB`，`-97.5%`）**。同时删除 `docs/images/` 8 张零引用废弃截图（共 `917,380 B` / `0.87 MiB`）并同步更新 `docs/images/README.md`。
+- **3B — macOS `QuotaBarUpdater` 静态链接瘦身**：在 `native/Package.swift` 抽离零 `CQuotaBarFFI` 依赖的纯 Swift 模块 `QuotaUpdaterCore`（使用 `CryptoKit.SHA256`、`JSONSerialization`/`JSONDecoder` 与纯 Swift `ProductVersion`/`UpdateChannelStore`/`TrustedUpdateRelease`/`MacUpdatePackage`/`ApplicationUpdateTransaction`），由 `QuotaCore` `@_exported import QuotaUpdaterCore` 保持全量向后兼容，`QuotaBarUpdater` 仅依赖 `QuotaUpdaterCore` 且不链接 `-lquotabar_ffi`。Release + `-dead_strip` + `strip` 后 `QuotaBarUpdater` 体积由 `4,227,936 B`（`4.03 MiB`，未 strip `8,720,000 B`）回落至 **`257,264 B`（`0.25 MiB`，未 strip `462,576 B`）**，净减 **`-3,970,672 B`（`-3.79 MiB`，`-93.9%`）**，远优于 `<= 2.2 MiB` 目标。
+- **3C — Rust `quotabar-updater` 去重、Swift 死代码清理与 FFI 热路径优化**：
+  - `rust/crates/quotabar-updater` 引入 `quotabar-policy`，将重复实现的 `ProductVersion`/`UtcTimestamp`/`is_lowercase_hex`/`is_valid_guid`/`TrustedUpdateRelease`/`UpdateAsset`/`allowed_download_redirect`/`UpdateChannelStore` 统一复用自 `quotabar-model`/`quotabar-policy`/`quotabar-store`，并消除 `rust/crates/quotabar-win/src/updates.rs` 中的逐字段转换胶水代码（Rust 去重净减约 `735` 行）。
+  - 清理 `native/Sources/` 中零生产调用的 `QuotaReferenceTiboOutlineView`、`QuotaSettingsNavigationCell`、`onCheckUpdates`/`updateTitle`/`checkUpdates`、`statusDisplayChanged`、`NSBox.separator()`、`QuotaInformationLinkButton.swift`、`QuotaExternalLinkActivator.swift` 及 2 个孤立单测文件。
+  - `RustFFIBridge.swift` 引入线程安全复用的 `RFC3339DateCodec` 消除每次编解码实例化 `ISO8601DateFormatter` 开销；`QuotaLocalization.swift` 为静态无参本地化键增加会话级线程安全内存缓存。
+- **3D — macOS 消息中心对齐单条删除与清理已读**：在 `rust/crates/quotabar-ffi/src/engines.rs`（`MessageCenterStoreCommand`）补充 `delete` 与 `clearRead` 命令，接入 `QuotaCore.MessageCenterStore`、`AppNotificationRouter` 与 `MessageCenterView`（顶栏新增 `messages.clearRead`“清理已读 / Clear read / 清理已讀”按钮，详情页新增 `messages.delete`“删除 / Delete / 刪除”按钮，仅在存在已读/选中记录且无本地存储错误时启用），并补充 `QuotaCoreTests` 与 `CodexQuotaTests` 单元测试。
+- **验证**：本机 macOS 完成 `./governance doctor`、`./governance check all`、`/usr/bin/python3 scripts/test-macos-in-app-update.py`（15/15 场景）与 `/usr/bin/python3 scripts/test-pages-site.py`（6/6 测试）。GitHub 双端 CI（8/8）随 PR 验证；Windows 物理设备验证与公开发布未执行。当前仓库不含 `.project-board/board.md` 且无看板工具，进度直接记录于本路线图。
+
 ### 2026-12-21 Stage 2（P1）— 运行时自愈与双端界面修复
 
 基线为 PR #110 合入提交 `866e5e9`。开发分支为 `codex/fix/runtime-and-ui-bugs`，本阶段范围为 macOS 与 Windows 的实现、测试和 PR 验证。
