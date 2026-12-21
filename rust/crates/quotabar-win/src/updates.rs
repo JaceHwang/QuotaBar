@@ -17,10 +17,7 @@ use quotabar_store::{UpdateChannelStore, UpdateDownloadCache, sha256_file};
 use quotabar_updater::package::{is_link_or_reparse_point, sha256_bytes};
 use quotabar_updater::staging::{DownloadedUpdate, verify_package};
 use quotabar_updater::transaction::{UpdateInstallJob, UpdateOutcomePhase};
-use quotabar_updater::trusted::{
-    TrustedUpdateRelease as UpdaterTrustedRelease, UpdateAsset as UpdaterAsset,
-};
-use quotabar_updater::version::{UtcTimestamp as UpdaterTimestamp, new_unique_id};
+use quotabar_updater::version::new_unique_id;
 use serde::{Deserialize, Serialize};
 
 use crate::health::{default_helper_ready_timeout, now_utc, wait_for_helper_readiness};
@@ -224,11 +221,8 @@ impl UpdateController {
 
         let mut progress = UpdateProgress::default();
         if paths.is_standard_install()
-            && let Some(outcome) = UpdateInstallJob::consume_result(
-                &paths.updates_cache(),
-                &paths.install_target,
-                UpdaterTimestamp::now(),
-            )
+            && let Some(outcome) =
+                UpdateInstallJob::consume_result(&paths.updates_cache(), &paths.install_target, now)
         {
             progress.phase = match outcome {
                 UpdateOutcomePhase::Succeeded => UpdateOperationPhase::Succeeded,
@@ -891,25 +885,8 @@ fn run_install_worker(
         total: total_bytes,
     });
 
-    let updater_release = UpdaterTrustedRelease {
-        version: release.version.clone(),
-        platform: release.platform.clone(),
-        source_commit: release.source_commit.clone(),
-        package: UpdaterAsset {
-            name: release.package.name.clone(),
-            url: release.package.url.clone(),
-            size: release.package.size,
-            sha256: release.package.sha256.clone(),
-        },
-        provenance: UpdaterAsset {
-            name: release.provenance.name.clone(),
-            url: release.provenance.url.clone(),
-            size: release.provenance.size,
-            sha256: release.provenance.sha256.clone(),
-        },
-    };
     let downloaded = DownloadedUpdate {
-        release: updater_release.clone(),
+        release: release.clone(),
         directory: job_dir.clone(),
         archive: archive_path,
         provenance: provenance_path,
@@ -955,7 +932,7 @@ fn run_install_worker(
         parent_pid: i32::try_from(std::process::id()).unwrap_or(2),
         nonce,
         expires_at: now_utc().add_secs(600).to_rfc3339(),
-        release: updater_release,
+        release,
     };
     if job.write(&job_dir).is_err() {
         let _ = fs::remove_dir_all(&job_dir);
@@ -1003,7 +980,7 @@ fn run_install_worker(
         return;
     }
 
-    let is_beta = ProductVersion::parse(&release.version).is_ok_and(|v| v.is_beta());
+    let is_beta = ProductVersion::parse(&job.release.version).is_ok_and(|v| v.is_beta());
     let _ = tx.send(InstallWorkerEvent::ReadyForHandoff {
         helper,
         job: Box::new(job),
@@ -1046,7 +1023,7 @@ fn generate_hex_nonce_64() -> String {
         "{}:{}:{}",
         new_unique_id(),
         std::process::id(),
-        UpdaterTimestamp::now().to_rfc3339()
+        now_utc().to_rfc3339()
     );
     sha256_bytes(seed.as_bytes())
 }

@@ -18,7 +18,7 @@ use crate::package::{
 use crate::staging::{DownloadedUpdate, verify_staged};
 use crate::trusted::{TrustedUpdateRelease, verify_file_asset, verify_provenance};
 use crate::version::{
-    ProductVersion, UtcTimestamp, is_lowercase_hex, is_valid_guid, new_unique_id,
+    ProductVersion, UtcTimestamp, is_lowercase_hex, is_valid_guid, new_unique_id, now_utc,
 };
 
 /// Maximum permitted size of `job.json` (64 KiB exclusive).
@@ -241,7 +241,7 @@ impl UpdateInstallJob {
             move_source: move_ctx.map(|c| c.source.as_str()),
             move_destination: move_ctx.map(|c| c.destination.as_str()),
             move_attempts: move_ctx.map(|c| c.attempts),
-            recorded_at: UtcTimestamp::now().to_rfc3339(),
+            recorded_at: now_utc().to_rfc3339(),
         };
         let _ = atomic_json_write(&directory.join("failure.json"), &record);
     }
@@ -535,12 +535,7 @@ where
     R: UpdateRuntime,
 {
     let allow_beta = UpdateChannelStore::new(&locations.channel_preferences).load();
-    job.validate(
-        directory,
-        &locations.target,
-        UtcTimestamp::now(),
-        allow_beta,
-    )?;
+    job.validate(directory, &locations.target, now_utc(), allow_beta)?;
     let _reservation = UpdateHandoffReservation::acquire(&locations.target)?;
 
     let candidate = verify_prepared_candidate(job, directory, runtime)?;

@@ -26,14 +26,16 @@ let package = Package(
             publicHeadersPath: "include"
         ),
         .target(
+            name: "QuotaUpdaterCore"
+        ),
+        .target(
             name: "QuotaCore",
-            dependencies: ["CQuotaBarFFI"],
+            dependencies: ["CQuotaBarFFI", "QuotaUpdaterCore"],
             linkerSettings: rustFFILinkerSettings
         ),
         .executableTarget(
             name: "QuotaBarUpdater",
-            dependencies: ["QuotaCore"],
-            linkerSettings: rustFFILinkerSettings
+            dependencies: ["QuotaUpdaterCore"]
         ),
         .executableTarget(
             name: "CodexQuota",

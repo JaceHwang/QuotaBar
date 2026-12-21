@@ -1,6 +1,29 @@
 import Foundation
 
 public struct QuotaLocalization: Sendable {
+    private final class StaticLookupCache: @unchecked Sendable {
+        static let shared = StaticLookupCache()
+        private let lock = NSLock()
+        private var entries: [String: [String: String]] = [:]
+
+        func value(language: String, key: String, resolve: () -> String) -> String {
+            lock.lock()
+            if let cached = entries[language]?[key] {
+                lock.unlock()
+                return cached
+            }
+            lock.unlock()
+
+            let resolved = resolve()
+            lock.lock()
+            var byKey = entries[language] ?? [:]
+            byKey[key] = resolved
+            entries[language] = byKey
+            lock.unlock()
+            return resolved
+        }
+    }
+
     private struct LookupRequest: Encodable {
         let language: String
         let key: String
@@ -21,7 +44,14 @@ public struct QuotaLocalization: Sendable {
         self.language = language
     }
 
-    private func lookup(
+    private func lookupStatic(_ key: String) -> String {
+        let lang = language.ffiWireValue
+        return StaticLookupCache.shared.value(language: lang, key: key) {
+            invokeLookup(key)
+        }
+    }
+
+    private func invokeLookup(
         _ key: String,
         minutes: Int64? = nil,
         percent: Int32? = nil,
@@ -50,6 +80,36 @@ public struct QuotaLocalization: Sendable {
             ),
             as: String.self
         )) ?? ""
+    }
+
+    private func lookup(
+        _ key: String,
+        minutes: Int64? = nil,
+        percent: Int32? = nil,
+        count: Int64? = nil,
+        index: Int? = nil,
+        hours: Int64? = nil,
+        tokens: Int64? = nil,
+        value: String? = nil,
+        date: Date? = nil,
+        tzOffsetSecs: Int32? = nil
+    ) -> String {
+        if minutes == nil && percent == nil && count == nil && index == nil
+            && hours == nil && tokens == nil && value == nil && date == nil && tzOffsetSecs == nil {
+            return lookupStatic(key)
+        }
+        return invokeLookup(
+            key,
+            minutes: minutes,
+            percent: percent,
+            count: count,
+            index: index,
+            hours: hours,
+            tokens: tokens,
+            value: value,
+            date: date,
+            tzOffsetSecs: tzOffsetSecs
+        )
     }
 
     public var locale: Locale { Locale(identifier: lookup("localeIdentifier")) }

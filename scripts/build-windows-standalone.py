@@ -245,11 +245,16 @@ def main():
             licenses / ("codex-" + name),
         )
     shutil.copy2(ROOT / "LICENSE", licenses / "QuotaBar-LICENSE")
-    shutil.copytree(ROOT / "docs", package / "docs")
+    docs_dst = package / "docs"
+    docs_dst.mkdir(parents=True, exist_ok=True)
+    for doc_file in sorted((ROOT / "docs").glob("*.md")):
+        if doc_file.is_file():
+            shutil.copy2(doc_file, docs_dst / doc_file.name)
     (package / "INSTALL.zh-CN.md").write_text(
         (ROOT / "docs" / "WINDOWS_STANDALONE.zh-CN.md")
         .read_text(encoding="utf-8")
-        .replace("(PROJECT_PROGRESS-standalone-app.md)", "(docs/PROJECT_PROGRESS-standalone-app.md)"),
+        .replace("(PROJECT_PROGRESS-standalone-app.md)", "(docs/PROJECT_PROGRESS-standalone-app.md)")
+        .replace("(TROUBLESHOOTING.md)", "(docs/TROUBLESHOOTING.md)"),
         encoding="utf-8",
     )
 

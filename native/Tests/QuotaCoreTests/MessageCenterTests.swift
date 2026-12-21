@@ -62,4 +62,34 @@ final class MessageCenterTests: XCTestCase {
         let blocked = MessageCenterStore(url: url); XCTAssertNotNil(blocked.error); XCTAssertFalse(blocked.append(row("held")))
         XCTAssertEqual(try Data(contentsOf: url), future)
     }
+    func testDeleteAndClearReadPersistAndRespectStorageErrors() throws {
+        let url = path(); defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let store = MessageCenterStore(url: url)
+        let first = row("first", at: 1_900_000_000_001)
+        let second = row("second", at: 1_900_000_000_002)
+        let third = row("third", at: 1_900_000_000_003)
+        XCTAssertTrue(store.append([first, second, third]))
+        XCTAssertTrue(store.markRead(first.key, atMilliseconds: 1_900_000_010_000))
+        XCTAssertTrue(store.markRead(second.key, atMilliseconds: 1_900_000_010_001))
+
+        XCTAssertTrue(store.delete(first.key))
+        XCTAssertEqual(store.records.map(\.key), [third.key, second.key])
+        XCTAssertEqual(store.unreadCount, 1)
+        XCTAssertEqual(MessageCenterStore(url: url).records.map(\.key), [third.key, second.key])
+
+        XCTAssertFalse(store.delete(first.key))
+
+        XCTAssertTrue(store.clearRead())
+        XCTAssertEqual(store.records.map(\.key), [third.key])
+        XCTAssertEqual(store.unreadCount, 1)
+        XCTAssertEqual(MessageCenterStore(url: url).records.map(\.key), [third.key])
+
+        // Storage error blocks both delete and clearRead without overwriting corrupt disk data.
+        let corrupt = Data("{broken".utf8); try corrupt.write(to: url)
+        let blocked = MessageCenterStore(url: url)
+        XCTAssertNotNil(blocked.error)
+        XCTAssertFalse(blocked.delete(third.key))
+        XCTAssertFalse(blocked.clearRead())
+        XCTAssertEqual(try Data(contentsOf: url), corrupt)
+    }
 }

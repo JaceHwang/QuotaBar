@@ -615,6 +615,10 @@ enum MessageCenterStoreCommand {
     MarkAllRead {
         at_milliseconds: i64,
     },
+    Delete {
+        key: MessageCenterKey,
+    },
+    ClearRead,
     IsPersisted {
         key: MessageCenterKey,
     },
@@ -651,6 +655,8 @@ impl MessageCenterStoreHandle {
             MessageCenterStoreCommand::MarkAllRead { at_milliseconds } => {
                 store.mark_all_read(at_milliseconds)
             }
+            MessageCenterStoreCommand::Delete { key } => store.delete(&key),
+            MessageCenterStoreCommand::ClearRead => store.clear_read(),
             MessageCenterStoreCommand::IsPersisted { key } => {
                 return ok_json(store.is_persisted(&key));
             }

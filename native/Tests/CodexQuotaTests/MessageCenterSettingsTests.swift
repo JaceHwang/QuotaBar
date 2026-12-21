@@ -217,4 +217,42 @@ import QuotaCore
             }
         } }
     }
+    func testDeleteSingleMessageAndClearReadUpdateListSelectionAndButtons() throws {
+        let (root, router, view, window) = setup(count: 3)
+        defer { window.close(); router.stop(); try? FileManager.default.removeItem(at: root) }
+        let list = try table(view)
+
+        // Initially all 3 messages are unread, so Clear read is disabled.
+        XCTAssertFalse(try button(view, "messages.clearRead").isEnabled)
+        XCTAssertTrue(try button(view, "messages.allRead").isEnabled)
+
+        // Select row 0 (marks it read), enabling Delete and Clear read.
+        let firstKey = router.messageHistory[0].key
+        let secondKey = router.messageHistory[1].key
+        let thirdKey = router.messageHistory[2].key
+        list.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(view.selectedKey, firstKey)
+        XCTAssertTrue(try button(view, "messages.clearRead").isEnabled)
+        XCTAssertTrue(try button(view, "messages.delete").isEnabled)
+
+        // Delete the selected message; selection clears and 2 unread messages remain.
+        try button(view, "messages.delete").performClick(nil)
+        XCTAssertNil(view.selectedKey)
+        XCTAssertEqual(list.numberOfRows, 2)
+        XCTAssertEqual(router.messageHistory.map(\.key), [secondKey, thirdKey])
+        XCTAssertFalse(try button(view, "messages.clearRead").isEnabled)
+
+        // Select row 0 (secondKey) to mark it read, then Clear read removes only read messages.
+        list.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        view.layoutSubtreeIfNeeded()
+        XCTAssertTrue(try button(view, "messages.clearRead").isEnabled)
+        try button(view, "messages.clearRead").performClick(nil)
+        XCTAssertNil(view.selectedKey)
+        XCTAssertEqual(list.numberOfRows, 1)
+        XCTAssertEqual(router.messageHistory.map(\.key), [thirdKey])
+        XCTAssertEqual(router.messageUnreadCount, 1)
+        XCTAssertFalse(try button(view, "messages.clearRead").isEnabled)
+        XCTAssertEqual(MessageCenterStore(url: root.appendingPathComponent("message-center.json")).records.map(\.key), [thirdKey])
+    }
 }

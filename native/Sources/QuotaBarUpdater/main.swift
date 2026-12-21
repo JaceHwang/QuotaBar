@@ -1,7 +1,7 @@
 import Foundation
 import Darwin
 import AppKit
-import QuotaCore
+import QuotaUpdaterCore
 
 func executablePath(_ pid: Int32) throws -> String {
     var buffer = [CChar](repeating: 0, count: 4096)

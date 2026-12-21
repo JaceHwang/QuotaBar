@@ -1083,23 +1083,6 @@ final class QuotaFooterSettingsButton: SettingsAccentButton {
 }
 
 @MainActor
-final class QuotaReferenceTiboOutlineView: NSView {
-    override var isOpaque: Bool { false }
-
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        let outline = NSBezierPath(
-            roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
-            xRadius: 10,
-            yRadius: 10
-        )
-        QuotaChromeStyle.separatorColor.setStroke()
-        outline.lineWidth = QuotaChromeStyle.separatorLineWidth
-        outline.stroke()
-    }
-}
-
-@MainActor
 private final class VersionBadgeView: NSView {
     private let text: String
     private let font = NSFont.systemFont(

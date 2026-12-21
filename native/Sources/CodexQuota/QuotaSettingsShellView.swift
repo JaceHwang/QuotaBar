@@ -17,13 +17,12 @@ import AppKit
     private let heading = NSTextField(labelWithString: "")
     private var navigation: [NSButton] = []
 
-    var onCheckUpdates: (() -> Void)?
     private let brand = NSTextField(labelWithString: "QuotaBar")
     private let versionLabel: NSTextField
     var onSelection: ((Int) -> Void)?
     private(set) var selectedPage = 2
     override var isFlipped: Bool { true }
-    init(pages: [QuotaSettingsPage], version: String, updateTitle: String = "Check for updates") {
+    init(pages: [QuotaSettingsPage], version: String) {
         precondition(pages.count >= 4)
         self.pages = pages; versionLabel = NSTextField(labelWithString: "v" + version)
         super.init(frame: NSRect(x: 0, y: 0, width: 1000, height: 680))
@@ -47,7 +46,6 @@ import AppKit
         selectPage(2)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    @objc private func checkUpdates() { selectPage(pages.count - 1); onCheckUpdates?() }
     @objc private func navigate(_ sender: NSButton) { selectPage(sender.tag) }
     func selectPage(_ index: Int) {
         guard pages.indices.contains(index) else { return }
@@ -148,15 +146,6 @@ import AppKit
 
 /// Use the system switch's keyboard, focus, accessibility and contrast behavior.
 @MainActor final class QuotaSettingsSwitch: NSSwitch {}
-
-@MainActor private final class QuotaSettingsNavigationCell: NSButtonCell {
-    override func imageRect(forBounds rect: NSRect) -> NSRect {
-        NSRect(x: rect.minX + 12, y: rect.midY - 9, width: 18, height: 18)
-    }
-    override func titleRect(forBounds rect: NSRect) -> NSRect {
-        NSRect(x: rect.minX + 38, y: rect.minY, width: max(0, rect.width - 46), height: rect.height)
-    }
-}
 
 @MainActor private final class QuotaSettingsCard: NSView {
     init(content: NSView) {
