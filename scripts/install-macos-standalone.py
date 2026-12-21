@@ -131,8 +131,13 @@ def verify(app, require_global=False):
         raise RuntimeError('Candidate does not support installation in /Applications; use a global-install compatible build')
     run('codesign', '--verify', '--deep', '--strict', str(app))
     version = subprocess.check_output([str(app / 'Contents/Helpers/codex'), '--version'], text=True).strip()
-    if version != 'codex-cli 0.144.1':
+    if not re.fullmatch(r'codex-cli [0-9]+\.[0-9]+\.[0-9]+', version):
         raise RuntimeError('Unexpected runtime version')
+    provenance_path = app / 'Contents/Resources/PROVENANCE.json'
+    if provenance_path.is_file():
+        provenance = json.loads(provenance_path.read_text(encoding='utf-8'))
+        if provenance.get('runtimeVersion') != version:
+            raise RuntimeError('Runtime version does not match embedded provenance')
 
 
 def atomic_json(path, value):

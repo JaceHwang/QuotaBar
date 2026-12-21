@@ -30,6 +30,14 @@ public enum UpdateCommand {
     }
 }
 public enum MacUpdatePackage {
+    public static func isValidRuntimeVersion(_ value: String) -> Bool {
+        let prefix = "codex-cli "
+        guard value.hasPrefix(prefix) else { return false }
+        let version = value.dropFirst(prefix.count)
+        let parts = version.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 3 else { return false }
+        return parts.allSatisfy { !$0.isEmpty && $0.unicodeScalars.allSatisfy { $0.value >= 48 && $0.value <= 57 } }
+    }
     public static func treeBytes(_ root: URL) throws -> Int64 {
         let fm = FileManager.default; var pending = [root], count = 0, bytes: Int64 = 0
         while let path = pending.popLast() {
@@ -62,7 +70,7 @@ public enum MacUpdatePackage {
         struct Proof: Decodable { let runtimeVersion: String; let applicationSignedSha256: String; let runtimeSignedSha256: String; let updaterSignedSha256: String; let sourceSnapshotSha256: String; let updateProtocol: Int }
         struct EmbeddedProof: Decodable { let runtimeVersion: String; let runtimeSignedSha256: String; let updaterSignedSha256: String; let sourceSnapshotSha256: String; let updateProtocol: Int }
         let proof = try JSONDecoder().decode(Proof.self, from: data)
-        guard proof.runtimeVersion == "codex-cli 0.144.1", proof.updateProtocol == 1 else { throw UpdatePackageError.invalidPackage }
+        guard isValidRuntimeVersion(proof.runtimeVersion), proof.updateProtocol == 1 else { throw UpdatePackageError.invalidPackage }
         let embeddedURL = contents.appendingPathComponent("Resources/PROVENANCE.json")
         guard (try embeddedURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max) <= 1_048_576 else { throw UpdatePackageError.invalidPackage }
         let embeddedData = try Data(contentsOf: embeddedURL)

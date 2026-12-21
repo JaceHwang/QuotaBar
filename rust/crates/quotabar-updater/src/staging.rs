@@ -382,6 +382,14 @@ where
             {
                 return Err(UpdaterError::io("Managed application version mismatch"));
             }
+            if is_pe_binary(&package.join("QuotaBar.exe"))? {
+                let native = read_native_pe_version_identity(&package.join("QuotaBar.exe"))?;
+                if native.product_name != "QuotaBar"
+                    || native.numeric_version() != version.numeric_version()
+                {
+                    return Err(UpdaterError::io("Native application version mismatch"));
+                }
+            }
         } else {
             let native = read_native_pe_version_identity(&package.join("QuotaBar.exe"))?;
             if native.product_name != "QuotaBar"
@@ -393,6 +401,13 @@ where
     }
 
     Ok(package)
+}
+
+fn is_pe_binary(path: &Path) -> UpdaterResult<bool> {
+    let mut file = File::open(path)?;
+    let mut magic = [0_u8; 2];
+    let read = file.read(&mut magic)?;
+    Ok(read == 2 && &magic == b"MZ")
 }
 
 /// Re-verifies the downloaded archive & provenance, checks the staged directory, extracts a fresh

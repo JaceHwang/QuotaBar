@@ -61,6 +61,30 @@ class IsolatedGlobalInstallTests(unittest.TestCase):
                 installer.verify(candidate, require_global=True)
             run.assert_not_called()
 
+    def test_verify_accepts_higher_semver_runtime_and_checks_embedded_provenance(self):
+        candidate = self.home / 'candidate.app'
+        (candidate / 'Contents/Resources').mkdir(parents=True)
+        (candidate / 'Contents/Info.plist').write_bytes(plistlib.dumps({
+            'CFBundleIdentifier': 'com.jace.codex-quota',
+            'CUSStandalone': True,
+            'CUSInstallLocation': '/Applications/QuotaBar.app',
+        }))
+        with patch.object(installer, 'run'), patch.object(installer.subprocess, 'check_output', return_value='codex-cli 0.179.0\n'):
+            installer.verify(candidate, require_global=True)
+
+        (candidate / 'Contents/Resources/PROVENANCE.json').write_text('{"runtimeVersion": "codex-cli 0.179.0"}\n')
+        with patch.object(installer, 'run'), patch.object(installer.subprocess, 'check_output', return_value='codex-cli 0.179.0\n'):
+            installer.verify(candidate, require_global=True)
+
+        with patch.object(installer, 'run'), patch.object(installer.subprocess, 'check_output', return_value='codex-cli 0.144.1\n'):
+            with self.assertRaisesRegex(RuntimeError, 'embedded provenance'):
+                installer.verify(candidate, require_global=True)
+
+        for bad in ['', '0.144.1', 'codex-cli 0.144', 'codex-cli latest', 'codex-cli 0.144.1-dirty']:
+            with patch.object(installer, 'run'), patch.object(installer.subprocess, 'check_output', return_value=bad + '\n'):
+                with self.assertRaisesRegex(RuntimeError, 'Unexpected runtime version'):
+                    installer.verify(candidate, require_global=True)
+
     def test_global_target_is_preferred_over_user_copy(self):
         user = self.home / 'Applications/QuotaBar.app'
         user.mkdir(parents=True)

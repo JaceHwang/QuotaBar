@@ -1,5 +1,32 @@
 # 独立额度应用开发进度
 
+### 2026-12-21 Stage 1（P0）— Windows `v1.7.0` 跨代在线升级兼容与运行时校验解耦
+
+基于 `main`（`fc8f55a`，PR #109 `v2.0.0` Rust 重构正式版）完成 Stage 1（P0）两项发布前阻断修复，不修改 `version.txt` 或产品版本号，并保持当前内置 `codex` 运行时继续锁定 `0.144.1`（确保存量 `v1.7.0` 客户端顺利升级到 `v2.0.0`）。
+
+#### 1. 修复内容与设计取舍
+
+- **Windows `<= v1.7.0`（.NET）→ `v2.0.0`（纯 Rust）在线升级兼容（`QuotaBar.dll` 纯元数据兼容桩）**：
+  - 根因：存量 `v1.7.0` `UpdateStaging.VerifyPackage` 在目标为 Beta 或存在 `PRODUCT-VERSION.json` 时，强制要求 `package.json` 包含 `"QuotaBar.dll"` 并以 `.NET` `PEReader`/`MetadataReader` 校验 `IsAssembly == true`、`Name == "QuotaBar"`、`Version.ToString(3) == numericVersion`。
+  - 实现：`scripts/build-windows-standalone.py` 新增确定性纯 Python 生成器 `build_managed_identity_stub`，为每个 Windows 独立包生成 `1,024 B`（`<= 4,096 B`）的纯元数据 PE32+（`Machine=0x8664`、`Characteristics=0x2022`、COR20 `ILONLY`、BSJB `#~` 含 `Module` `0x00` + `Assembly` `0x20` 表、`#Strings`/`#GUID`/`#Blob` 堆，零可执行代码、零 `.NET` 运行时依赖）兼容桩 `QuotaBar.dll` 并纳入 `package.json` 的 `files` 清单。
+  - 双重校验：`rust/crates/quotabar-updater/src/staging.rs` 在包内存在 `QuotaBar.dll` 时校验托管程序集身份；若 `QuotaBar.exe` 为真实 PE（以 `b"MZ"` 开头）则**同时**校验其原生 PE `RT_VERSION` 身份（保留对既有纯文本 `QuotaBar.exe` 单测夹具的兼容，同时确保真实 Windows 包双端身份均受保护）。
+  - 打包校验与真 `.NET` 实测：`scripts/verify-windows-standalone.py` 将 `.dll` 断言收敛为仅允许唯一兼容桩 `["QuotaBar.dll"]`（`<= 8,192 B`、PE32+ `0x8664`），并在 Windows 环境下通过 `pwsh` 调用真实 `.NET` `System.Reflection.PortableExecutable.PEReader` + `System.Reflection.Metadata.MetadataReader` 实测解析 `QuotaBar.dll` 并打印 `IsAssembly`、`Name`、`Version`。
+- **双端更新校验器解除 `codex 0.144.1` 硬编码锁死（为 `v2.1.0` 升级 `codex-cli 0.179.0+` 解锁通道）**：
+  - `native/Sources/QuotaCore/MacUpdatePackage.swift`：新增 `isValidRuntimeVersion`，将 `proof.runtimeVersion` 校验从严格等于 `"codex-cli 0.144.1"` 放宽为 `"codex-cli "` + 严格三段 ASCII 数字 SemVer（继续强制 `embedded.runtimeVersion == proof.runtimeVersion`、`updateProtocol == 1` 与全量二进制 SHA-256 一致）。
+  - `rust/crates/quotabar-updater/src/package.rs`：新增 `is_valid_runtime_version`，将 `manifest.runtime_version` 校验放宽为严格三段 ASCII 数字 `MAJOR.MINOR.PATCH`。
+  - `scripts/install-macos-standalone.py`：将 `Contents/Helpers/codex --version` 校验放宽为 `^codex-cli [0-9]+\.[0-9]+\.[0-9]+$`；当 `Contents/Resources/PROVENANCE.json` 存在时额外校验其 `runtimeVersion` 与实际输出完全一致。
+  - 补充单测：`MacUpdatePackageTests`、`quotabar-updater/tests/updater_tests.rs` 与 `scripts/test-macos-standalone-install.py` 均新增高版本 SemVer（`0.179.0`）放行、畸形/空值/后缀拒绝以及双身份校验测试。
+
+#### 2. 验证证据与未运行项
+
+- **已完成（本机 macOS）**：
+  - `./governance doctor`（`hooks=active`）；
+  - `./governance check all` 全绿通过（`check-fast`、`check-rust` 含 `quotabar-updater` 双身份与运行时 SemVer 单测、`QuotaCoreTests` + `CodexQuotaTests` 全量 Swift 单测、`test-macos-standalone-install.py` 15 项、`test-macos-startup-cleanup.py` 3 项、`test-signing-identity.sh`）。
+- **待运行 / CI 跟进**：
+  - GitHub Actions 双端 CI（macOS + Windows 含真实 `.NET` `PEReader`/`MetadataReader` 解析 `QuotaBar.dll` + Governance）将在推送 PR 后全程跟进至全绿；
+  - 物理 Windows 11 设备 `v1.7.0` → `v2.0.0` 在线升级实测待双端 CI 绿灯后执行（不以 CI 替代实机验收）。
+- **看板限制说明**：当前仓库不含 `.project-board/board.md` 且本会话未提供进度看板工具，已直接在本路线图记录状态与证据，未手工生成看板文件。
+
 ### 2026-12-06 方案 A Rust 重构 — Phase 4（Windows 原生 Rust/Win32 UI 重写与 .NET 下线）
 
 在已合入 `main`（`b5adc73`，PR #99）的 Phase 3 之上，完成 Phase 4 核心交付：以纯 Rust + `windows-sys` 原生 Win32 客户端 `quotabar-win` 完整重写 Windows 客户端并彻底下线 `windows/` C#/.NET 10 工程，保持 `QuotaBar.exe`、`setup/QuotaBar.Setup.exe`、`%LOCALAPPDATA%\QuotaBar` 数据目录（及 macOS `CodexUsageSidebar` 兼容常量）、偏好/消息历史/Bark（`bark-deliveries.json`）/通知矩阵/更新通道 JSON Schema、Windows Credential Manager 键名（`QuotaBar/Bark/DeviceKey` / `UserName = QuotaBar`）、`HKCU\...\Run\QuotaBar` 注册表自启动键名、以及应用内更新握手协议 100% 向后兼容；保持 `rust/rust-toolchain.toml` 固定为 Rust `1.100.1`，严格零 `.NET`、零 `tokio`、零 Electron/WebView2 依赖，不修改 `version.txt` 或产品版本号。

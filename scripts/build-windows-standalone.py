@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build a pure-Rust self-contained Windows candidate on Windows or a cross-build host."""
-import argparse, datetime, hashlib, json, os, pathlib, re, shutil, subprocess, urllib.request, zipfile
+import argparse, datetime, hashlib, json, os, pathlib, re, shutil, struct, subprocess, urllib.request, zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 RUNTIME_VERSION = "0.144.1"
@@ -14,6 +14,95 @@ def digest(path):
         for block in iter(lambda: f.read(1024 * 1024), b""):
             h.update(block)
     return h.hexdigest()
+
+
+def build_managed_identity_stub(name, major, minor, build):
+    """Build a deterministic <=4 KiB pure-metadata PE32+ DLL stub for v1.7.0 updater compatibility."""
+    if not (0 <= major <= 65534 and 0 <= minor <= 65534 and 0 <= build <= 65534):
+        raise RuntimeError("Invalid assembly version component")
+
+    name_bytes = name.encode("utf-8")
+    module_name_bytes = (name + ".dll").encode("utf-8")
+
+    # #Strings heap: index 0 is empty string, index 1 is Assembly Name, followed by Module Name.
+    module_name_idx = 1 + len(name_bytes) + 1
+    strings = bytearray(b"\x00" + name_bytes + b"\x00" + module_name_bytes + b"\x00")
+    while len(strings) % 4 != 0:
+        strings.append(0)
+
+    # #GUID heap: 16 deterministic bytes for Module.Mvid (1-based index = 1).
+    guid = hashlib.sha256(f"QuotaBar.IdentityStub:{name}:{major}.{minor}.{build}".encode("utf-8")).digest()[:16]
+
+    # #Blob heap: 4 zero bytes (index 0 is empty blob).
+    blob = b"\x00\x00\x00\x00"
+
+    # #~ metadata tables stream: Module (0x00) + Assembly (0x20), all 2-byte heap indices.
+    tables = bytearray()
+    tables += struct.pack("<IBBBBQQ", 0, 2, 0, 0, 1, (1 << 0x00) | (1 << 0x20), 0)
+    tables += struct.pack("<II", 1, 1)  # 1 Module row, 1 Assembly row
+    # Module row (ECMA-335 II.22.30): Generation(2), Name(2), Mvid(2), EncId(2), EncBaseId(2)
+    tables += struct.pack("<HHHHH", 0, module_name_idx, 1, 0, 0)
+    # Assembly row (ECMA-335 II.22.2):
+    # HashAlgId(4), Major(2), Minor(2), Build(2), Revision(2), Flags(4), PublicKey(2), Name(2), Culture(2)
+    tables += struct.pack("<IHHHHIHHH", 0x8004, major, minor, build, 0, 0, 0, 1, 0)
+    while len(tables) % 4 != 0:
+        tables.append(0)
+
+    # BSJB metadata root (ECMA-335 II.24.2.1).
+    ver_str = b"v4.0.30319\x00\x00"  # 12 bytes, 4-byte aligned
+    stream_specs = [
+        (b"#~\x00\x00", bytes(tables)),
+        (b"#Strings\x00\x00\x00\x00", bytes(strings)),
+        (b"#GUID\x00\x00\x00", guid),
+        (b"#Blob\x00\x00\x00", blob),
+    ]
+    meta_header_size = 16 + len(ver_str) + 4 + sum(8 + len(label) for label, _ in stream_specs)
+    meta = bytearray()
+    meta += b"BSJB"
+    meta += struct.pack("<HHI", 1, 1, 0)
+    meta += struct.pack("<I", len(ver_str))
+    meta += ver_str
+    meta += struct.pack("<HH", 0, len(stream_specs))
+    offset = meta_header_size
+    for label, payload in stream_specs:
+        meta += struct.pack("<II", offset, len(payload))
+        meta += label
+        offset += len(payload)
+    for _, payload in stream_specs:
+        meta += payload
+
+    meta_rva = 0x2080
+    meta_file_off = 0x280
+    section_virtual_size = 0x80 + len(meta)
+    file_alignment = 0x200
+    raw_size = ((section_virtual_size + file_alignment - 1) // file_alignment) * file_alignment
+    total_size = 0x200 + raw_size
+    if total_size > 4096:
+        raise RuntimeError(f"Generated QuotaBar.dll stub exceeds 4096 bytes: {total_size}")
+
+    img = bytearray(total_size)
+    # DOS header
+    img[0:2] = b"MZ"
+    struct.pack_into("<I", img, 0x3C, 0x80)
+    # PE signature & COFF header (Machine=AMD64, 1 section, OptionalHeader=240, Characteristics=0x2022)
+    img[0x80:0x84] = b"PE\x00\x00"
+    struct.pack_into("<HHIIIHH", img, 0x84, 0x8664, 1, 0, 0, 0, 240, 0x2022)
+    # PE32+ Optional header at 0x98
+    opt = 0x98
+    struct.pack_into("<HBBIIIII", img, opt, 0x020B, 48, 0, raw_size, 0, 0, 0, 0x2000)
+    struct.pack_into("<QIIHHHHHHIIIIHH", img, opt + 24, 0x180000000, 0x2000, file_alignment, 4, 0, 0, 0, 4, 0, 0, 0x4000, 0x200, 0, 3, 0x8540)
+    struct.pack_into("<QQQQII", img, opt + 72, 0x100000, 0x1000, 0x100000, 0x1000, 0, 16)
+    # Data directory 14: COM Descriptor (COR20 header at RVA 0x2000, size 72)
+    struct.pack_into("<II", img, opt + 112 + 14 * 8, 0x2000, 72)
+    # Section 0: .text
+    sec = opt + 240
+    img[sec : sec + 8] = b".text\x00\x00\x00"
+    struct.pack_into("<IIIIIIHHI", img, sec + 8, section_virtual_size, 0x2000, raw_size, 0x200, 0, 0, 0, 0, 0x60000020)
+    # COR20 header at 0x200 (RVA 0x2000): cb=72, Runtime=2.5, MetaData=(0x2080, len(meta)), Flags=ILONLY(1)
+    struct.pack_into("<IHHIII", img, 0x200, 72, 2, 5, meta_rva, len(meta), 1)
+    # BSJB metadata root at 0x280 (RVA 0x2080)
+    img[meta_file_off : meta_file_off + len(meta)] = meta
+    return bytes(img)
 
 
 def run(*args, cwd=ROOT):
@@ -190,6 +279,8 @@ def main():
         json.dumps({"version": version, "numericVersion": ".".join(match.groups()[:3])}, indent=2) + "\n",
         encoding="utf-8",
     )
+    stub_bytes = build_managed_identity_stub("QuotaBar", int(match.group(1)), int(match.group(2)), int(match.group(3)))
+    (package / "QuotaBar.dll").write_bytes(stub_bytes)
     files = {str(p.relative_to(package)).replace(os.sep, "/"): digest(p) for p in sorted(package.rglob("*")) if p.is_file()}
     (package / "package.json").write_text(
         json.dumps(
