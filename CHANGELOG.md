@@ -1,5 +1,30 @@
 # Changelog
 
+## [2.0.0](https://github.com/JaceHwang/QuotaBar/compare/v1.7.0...v2.0.0) (2026-12-21)
+
+
+### ⚠ BREAKING CHANGES
+
+* Windows switches to Rust/Win32 and macOS quota logic uses the shared Rust core.
+
+### Features
+
+* **core:** implement Rust model, policy, and store crates (phase 2) ([#98](https://github.com/JaceHwang/QuotaBar/issues/98)) ([63d7c47](https://github.com/JaceHwang/QuotaBar/commit/63d7c47ff9e247f5493f86ec0b319a9183b523c3))
+* promote v2.0.0-beta.3 Rust rebuild to stable release ([fc8f55a](https://github.com/JaceHwang/QuotaBar/commit/fc8f55a663291e3ce33bb6079fc4d8db803290df))
+* **runtime:** implement Rust runtime, C-ABI FFI, and macOS core cutover ([#99](https://github.com/JaceHwang/QuotaBar/issues/99)) ([b5adc73](https://github.com/JaceHwang/QuotaBar/commit/b5adc73f03ed57ad77990a2baf9e22e9b261ff12))
+* **settings:** enable official website link on macOS and Windows ([#89](https://github.com/JaceHwang/QuotaBar/issues/89)) ([de41c68](https://github.com/JaceHwang/QuotaBar/commit/de41c6835db5e448845d5d3da8aeecf6e2be548c))
+* **updater:** replace Windows setup helper with native Rust binary ([#97](https://github.com/JaceHwang/QuotaBar/issues/97)) ([0adfe04](https://github.com/JaceHwang/QuotaBar/commit/0adfe049da37bda96f91f5bae384b1732b82d7c0))
+* **win:** rewrite Windows app in native Rust/Win32 and retire .NET ([#100](https://github.com/JaceHwang/QuotaBar/issues/100)) ([96c08da](https://github.com/JaceHwang/QuotaBar/commit/96c08da67ee2a615d52be8aececa11b5823790b2))
+
+
+### Bug Fixes
+
+* add v1.7.0 Windows upgrade stub and decouple runtime version check ([#110](https://github.com/JaceHwang/QuotaBar/issues/110)) ([866e5e9](https://github.com/JaceHwang/QuotaBar/commit/866e5e9213b9a9134e6d3815937158cedabb52b7))
+* recover runtime sessions and repair desktop quota UI ([#111](https://github.com/JaceHwang/QuotaBar/issues/111)) ([93401d9](https://github.com/JaceHwang/QuotaBar/commit/93401d99a6c7599a1282164ff2b5f4a237ecfb71))
+* **ui:** polish floating bar close button and detail hand cursors ([#106](https://github.com/JaceHwang/QuotaBar/issues/106)) ([7212839](https://github.com/JaceHwang/QuotaBar/commit/721283943b17dc53ebcc4e207ddfee845ea6c65d))
+* **win:** align Win32 visual UI with WPF and macOS design ([#103](https://github.com/JaceHwang/QuotaBar/issues/103)) ([e0e1831](https://github.com/JaceHwang/QuotaBar/commit/e0e18317cf472e0205841a23b483d02c1c27fa69))
+* **win:** fix HiDPI window sizing, clamp panics, and floating countdown ([#112](https://github.com/JaceHwang/QuotaBar/issues/112)) ([660fc99](https://github.com/JaceHwang/QuotaBar/commit/660fc994ea5f8d07bfed4dbe5e6f51a2c5496fd9))
+
 ## [1.7.0](https://github.com/JaceHwang/QuotaBar/compare/v1.6.0...v1.7.0) (2026-11-16)
 
 
