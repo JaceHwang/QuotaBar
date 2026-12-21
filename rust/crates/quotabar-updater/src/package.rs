@@ -228,6 +228,20 @@ pub fn is_same_or_inside(candidate: &Path, root: &Path) -> bool {
     paths_equal(candidate, root) || is_strictly_inside(candidate, root)
 }
 
+/// Validates that a bundled Codex runtime version uses strict `MAJOR.MINOR.PATCH` ASCII digits.
+#[must_use]
+pub fn is_valid_runtime_version(value: &str) -> bool {
+    let mut parts = value.split('.');
+    let (Some(major), Some(minor), Some(patch), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    [major, minor, patch]
+        .into_iter()
+        .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// Verifies a standalone Windows package directory against its `package.json` manifest.
 ///
 /// # Errors
@@ -243,7 +257,7 @@ pub fn verify_package_dir(directory: &Path) -> UpdaterResult<PackageManifest> {
     if manifest.schema != PACKAGE_SCHEMA_VERSION
         || manifest.product != PACKAGE_PRODUCT_NAME
         || manifest.platform != WINDOWS_PLATFORM_KEY
-        || manifest.runtime_version != EXPECTED_RUNTIME_VERSION
+        || !is_valid_runtime_version(&manifest.runtime_version)
         || manifest.files.is_empty()
     {
         return Err(UpdaterError::io("Unsupported package manifest"));

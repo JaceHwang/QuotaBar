@@ -1479,3 +1479,154 @@ fn native_pe_version_identity_verification_without_dotnet_dll() -> TestResult {
 
     Ok(())
 }
+
+#[test]
+fn dual_identity_verification_with_managed_stub_and_native_pe_exe() -> TestResult {
+    let valid_exe = build_synthetic_native_pe_with_version("QuotaBar", 2, 0, 0);
+    let valid_dll = build_synthetic_dotnet_dll("QuotaBar", 2, 0, 0);
+
+    let tmp = TempDir::new("quotabar-dual-identity")?;
+    let root = tmp.path();
+    let version = "2.0.0";
+    let input = root.join("dual-input");
+    fs::create_dir_all(input.join("runtime"))?;
+    fs::create_dir_all(input.join("setup"))?;
+    fs::write(input.join("QuotaBar.exe"), &valid_exe)?;
+    fs::write(input.join("QuotaBar.dll"), &valid_dll)?;
+    fs::write(input.join("runtime").join("codex.exe"), b"MZ-runtime")?;
+    fs::write(input.join("setup").join("QuotaBar.Setup.exe"), &valid_exe)?;
+    fs::write(
+        input.join("PRODUCT-VERSION.json"),
+        serde_json::to_vec(&json!({"version": version, "numericVersion": "2.0.0"}))?,
+    )?;
+    let proof_bytes = serde_json::to_vec(&json!({
+        "updateProtocol": 1,
+        "kind": "release",
+        "workingTreeDirty": false,
+        "version": version,
+        "releaseTag": format!("v{version}"),
+        "sourceCommit": "b".repeat(40)
+    }))?;
+    let proof_path = root.join("proof.json");
+    fs::write(&proof_path, &proof_bytes)?;
+    fs::write(input.join("PROVENANCE.json"), &proof_bytes)?;
+    write_manifest(&input, version)?;
+
+    let make_download = |zip_name: &str| -> Result<DownloadedUpdate, Box<dyn std::error::Error>> {
+        let archive_path = root.join(zip_name);
+        zip_directory_as_quotabar(&input, &archive_path)?;
+        Ok(DownloadedUpdate {
+            release: TrustedUpdateRelease {
+                version: version.to_owned(),
+                platform: "windows-x64".to_owned(),
+                source_commit: "b".repeat(40),
+                package: UpdateAsset {
+                    name: zip_name.to_owned(),
+                    url: format!(
+                        "https://github.com/JaceHwang/QuotaBar/releases/download/v{version}/{zip_name}"
+                    ),
+                    size: fs::metadata(&archive_path)?.len(),
+                    sha256: sha256_file(&archive_path)?,
+                },
+                provenance: UpdateAsset {
+                    name: "proof.json".to_owned(),
+                    url: format!(
+                        "https://github.com/JaceHwang/QuotaBar/releases/download/v{version}/proof.json"
+                    ),
+                    size: u64::try_from(proof_bytes.len())?,
+                    sha256: sha256_bytes(&proof_bytes),
+                },
+            },
+            directory: root.to_path_buf(),
+            archive: archive_path,
+            provenance: proof_path.clone(),
+        })
+    };
+
+    // Package with both QuotaBar.dll stub and native PE QuotaBar.exe passes dual verification.
+    let ok_dl = make_download("dual-ok.zip")?;
+    let verified = verify_package(&ok_dl, &root.join("out-ok"), |_| {
+        Ok(10 * 1024 * 1024 * 1024)
+    })?;
+    assert_eq!(verify_package_dir(&verified)?.version, version);
+
+    // Real PE QuotaBar.exe with mismatched native version must be rejected even if QuotaBar.dll matches.
+    let bad_exe = build_synthetic_native_pe_with_version("QuotaBar", 1, 9, 0);
+    fs::write(input.join("QuotaBar.exe"), &bad_exe)?;
+    write_manifest(&input, version)?;
+    let bad_exe_dl = make_download("dual-bad-exe.zip")?;
+    assert!(
+        verify_package(&bad_exe_dl, &root.join("out-bad-exe"), |_| Ok(10
+            * 1024
+            * 1024
+            * 1024))
+        .is_err()
+    );
+
+    // Mismatched QuotaBar.dll must be rejected even if QuotaBar.exe matches.
+    fs::write(input.join("QuotaBar.exe"), &valid_exe)?;
+    fs::write(
+        input.join("QuotaBar.dll"),
+        build_synthetic_dotnet_dll("QuotaBar", 9, 9, 9),
+    )?;
+    write_manifest(&input, version)?;
+    let bad_dll_dl = make_download("dual-bad-dll.zip")?;
+    assert!(
+        verify_package(&bad_dll_dl, &root.join("out-bad-dll"), |_| Ok(10
+            * 1024
+            * 1024
+            * 1024))
+        .is_err()
+    );
+
+    Ok(())
+}
+
+#[test]
+fn runtime_version_semver_validation_accepts_higher_and_rejects_malformed() -> TestResult {
+    use quotabar_updater::package::is_valid_runtime_version;
+
+    assert!(is_valid_runtime_version("0.144.1"));
+    assert!(is_valid_runtime_version("0.179.0"));
+    assert!(is_valid_runtime_version("1.0.0"));
+    for bad in [
+        "",
+        "0.144",
+        "0.144.1.0",
+        "codex-cli 0.144.1",
+        "codex-cli latest",
+        "0.144.1-dirty",
+        "0.144.x",
+        " 0.144.1",
+    ] {
+        assert!(
+            !is_valid_runtime_version(bad),
+            "expected invalid runtime version: {bad}"
+        );
+    }
+
+    let tmp = TempDir::new("quotabar-runtime-ver")?;
+    let candidate = create_candidate(tmp.path(), "v2-1", "2.1.0", None)?;
+    let rewrite_runtime = |runtime_ver: &str| -> Result<(), Box<dyn std::error::Error>> {
+        let mut manifest: PackageManifest =
+            serde_json::from_slice(&fs::read(candidate.join("package.json"))?)?;
+        manifest.runtime_version = runtime_ver.to_owned();
+        fs::write(
+            candidate.join("package.json"),
+            serde_json::to_vec(&manifest)?,
+        )?;
+        Ok(())
+    };
+
+    rewrite_runtime("0.179.0")?;
+    assert_eq!(verify_package_dir(&candidate)?.runtime_version, "0.179.0");
+
+    for bad in ["", "0.144", "codex-cli latest", "0.144.1-dirty"] {
+        rewrite_runtime(bad)?;
+        assert!(
+            verify_package_dir(&candidate).is_err(),
+            "expected package verification to reject runtimeVersion={bad}"
+        );
+    }
+    Ok(())
+}
